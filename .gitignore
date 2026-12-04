@@ -1,0 +1,6 @@
+.DS_Store
+build/
+build.log
+*.xcodeproj/
+editor-web/node_modules/
+MarkiNotes/Resources/editor/
