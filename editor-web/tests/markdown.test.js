@@ -32,3 +32,14 @@ test("math is escaped on error and code is never interpreted as note syntax", ()
   assert.match(renderMarkdown("$\\unsupported$"), /class="math-error"/);
   assert.doesNotMatch(renderMarkdown("```\n$y$ #tag [[note]]\n```"), /<math|class="note-tag"|href="note:/);
 });
+
+test("renders attachment placeholders and Obsidian image sizes", () => {
+  const source = "![[report.pdf]] ![[memo.m4a]] ![[clip.mp4]] ![[sheet.csv]]";
+  assert.match(parse(source), /WikiAttachment/);
+  const html = renderMarkdown(source);
+  for (const name of ["report.pdf", "memo.m4a", "clip.mp4", "sheet.csv"]) {
+    assert.ok(html.includes(`data-attachment-path="note:${name}"`));
+  }
+  assert.match(renderMarkdown("![[photo.png|300x200]]"), /width="300" height="200"/);
+  assert.match(renderMarkdown("![Alt text|320](photo.png)"), /alt="Alt text" width="320"/);
+});

@@ -3,6 +3,19 @@ import { fixture } from "../fixture.js";
 
 const pageURL = new URL("../../MarkiNotes/Resources/editor/index.html", import.meta.url).href;
 
+test("imported PDFs enter the note as embeds in both link styles", async ({ page }) => {
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.loadNote({ token: "import", text: "", focus: true });
+    window.insertFiles("import", [
+      { name: "Report.pdf", path: "[[Media/Report.pdf]]", embed: true },
+      { name: "Other.pdf", path: "Media/Other.pdf", embed: true }
+    ], null);
+    window.setMode("reading");
+  });
+  await expect(page.locator("#preview [data-attachment-path]")).toHaveCount(2);
+});
+
 test("shows missing local attachments in Live Preview and Reading", async ({ page }) => {
   await page.goto(pageURL);
   await page.evaluate(() => {
@@ -14,6 +27,28 @@ test("shows missing local attachments in Live Preview and Reading", async ({ pag
   await expect(page.locator("#editor .attachment-unavailable")).toHaveText("Missing: missing diagram.svg");
   await page.evaluate(() => window.setMode("reading"));
   await expect(page.locator("#preview .attachment-unavailable")).toHaveText("Missing: missing diagram.svg");
+});
+
+test("renders an inline PDF page and file actions in Live Preview and Reading", async ({ page }) => {
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.messages = [];
+    window.webkit = { messageHandlers: { editor: { postMessage(message) {
+      window.messages.push(message);
+      if (message.type === "attachment") queueMicrotask(() => window.resolveAttachment(message.token, message.id, {
+        name: "report.pdf", mime: "application/pdf", size: "10 KB", pages: 4,
+        source: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='30'/%3E"
+      }));
+    } } } };
+    window.loadNote({ token: "pdf", text: "# Draft\n\n![[report.pdf]]", focus: false });
+  });
+  await expect(page.locator("#editor .attachment-pdf-page")).toHaveAttribute("alt", "First page of report.pdf");
+  await page.evaluate(() => window.setMode("reading"));
+  await expect(page.locator("#preview .attachment-pdf-page")).toBeVisible();
+  await expect(page.locator("#preview .attachment-meta")).toContainText("Page 1 of 4");
+  await page.getByRole("link", { name: "Reveal in Finder" }).click();
+  expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "link")))
+    .toEqual({ type: "link", url: "note:report.pdf", reveal: "true" });
 });
 
 test("reports document counts and caret position to the native status bar", async ({ page }) => {

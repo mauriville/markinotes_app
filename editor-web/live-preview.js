@@ -11,7 +11,7 @@ const inlineStyles = {
 };
 const blockKinds = new Set(["Table", "HorizontalRule", "HTMLBlock", "NoteDisplayMath", "NoteCommentBlock",
   "Properties", "Diagram", "CodeCard", "Callout"]);
-const inlineKinds = new Set(["Image", "Link", "Autolink", "URL", "WikiLink", "WikiImage", "NoteMath", "NoteInlineHTML"]);
+const inlineKinds = new Set(["Image", "Link", "Autolink", "URL", "WikiLink", "WikiImage", "WikiAttachment", "NoteMath", "NoteInlineHTML"]);
 const markers = new Set(["HeaderMark", "EmphasisMark", "CodeMark", "StrikethroughMark", "HighlightMark", "QuoteMark"]);
 
 class RenderedMarkdown extends WidgetType {

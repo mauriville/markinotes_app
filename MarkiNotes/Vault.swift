@@ -301,14 +301,21 @@ final class Vault {
     func isPinned(_ url: URL) -> Bool { pins.contains(relative(url)) }
 
     func imageFile(_ target: String) -> (url: URL, mime: String)? {
+        guard let file = attachmentFile(target), file.mime.hasPrefix("image/") else { return nil }
+        return file
+    }
+
+    func attachmentFile(_ target: String) -> (url: URL, mime: String)? {
         let wiki = target.hasPrefix("note:")
-        let address = wiki ? String(target.dropFirst(5)) : target
-        guard let root, let selected, let path = address.removingPercentEncoding,
+        let address = wiki ? String(target.dropFirst(5)) : String(target.prefix { $0 != "#" })
+        guard let root, let path = address.removingPercentEncoding,
               URLComponents(string: address)?.scheme == nil,
-              let url = VaultLinks.resolve(path, root: root, folder: selected.deletingLastPathComponent(),
+              let url = VaultLinks.resolve(wiki ? String(path.prefix { $0 != "#" }) : path, root: root,
+                                           folder: selected?.deletingLastPathComponent() ?? root,
                                            candidates: attachmentURLs, wiki: wiki),
-              let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType,
-              mime.hasPrefix("image/") else { return nil }
+              VaultLinks.contains(url, in: root),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         return (url, mime)
     }
 
@@ -317,9 +324,11 @@ final class Vault {
         guard token == editorToken, let selected, let root, let ext = extensions[mime],
               base64.count < 20_000_000, let data = Data(base64Encoded: base64) else { return nil }
         do {
-            let name = "Image-\(UUID().uuidString).\(ext)"
+            let stamp = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)
+                .dateSeparator(.omitted).timeSeparator(.omitted)).filter(\.isNumber)
+            let name = "Pasted image \(stamp).\(ext)"
             let settings = VaultLinkSettings.read(from: root)
-            let destination = try attachmentFolder(root, note: selected, settings: settings).appendingPathComponent(name)
+            let destination = availableAttachment(name, in: try attachmentFolder(root, note: selected, settings: settings))
             try data.write(to: destination, options: .withoutOverwriting)
             attachmentURLs.append(destination)
             return attachmentPath(destination, note: selected, settings: settings)
@@ -330,32 +339,55 @@ final class Vault {
     }
 
     func chooseAttachment() -> [String: Any]? {
-        guard let selected, let root else { return nil }
+        guard selected != nil else { return nil }
         let token = editorToken
         let panel = NSOpenPanel()
         panel.title = "Attach File"
         guard panel.runModal() == .OK, let source = panel.url, token == editorToken else { return nil }
-        do {
+        return importAttachments([source], token: token).first
+    }
+
+    func importAttachments(_ sources: [URL], token: String) -> [[String: Any]] {
+        guard token == editorToken, let selected, let root else { return [] }
+        let settings = VaultLinkSettings.read(from: root)
+        return sources.compactMap { source in
+          do {
             let resolved = source.resolvingSymlinksInPath()
-            guard try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+            guard source.isFileURL, try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             else { throw CocoaError(.fileReadUnsupportedScheme) }
-            let settings = VaultLinkSettings.read(from: root)
-            let folder = try attachmentFolder(root, note: selected, settings: settings)
-            var destination = folder.appendingPathComponent(source.lastPathComponent)
-            if destination.path != resolved.path {
-                if files.fileExists(atPath: destination.path) {
-                    destination = folder.appendingPathComponent("\(UUID().uuidString)-\(source.lastPathComponent)")
-                }
+            let destination: URL
+            if VaultLinks.contains(resolved, in: root) {
+                destination = root.appendingPathComponent(VaultLinks.relativePath(to: resolved, from: root.resolvingSymlinksInPath()))
+            } else {
+                let folder = try attachmentFolder(root, note: selected, settings: settings)
+                destination = availableAttachment(source.lastPathComponent, in: folder)
                 try files.copyItem(at: resolved, to: destination)
             }
             let mime = UTType(filenameExtension: source.pathExtension)?.preferredMIMEType ?? ""
-            if !attachmentURLs.contains(destination) { attachmentURLs.append(destination) }
-            return ["name": source.lastPathComponent, "path": attachmentPath(destination, note: selected, settings: settings),
-                    "image": ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime)]
-        } catch {
+            if destination.pathExtension.lowercased() != "md", !attachmentURLs.contains(destination) {
+                attachmentURLs.append(destination)
+            }
+            return ["name": destination.lastPathComponent,
+                    "path": attachmentPath(destination, note: selected, settings: settings),
+                    "embed": mime == "application/pdf" || ["image/", "audio/", "video/"].contains(where: { mime.hasPrefix($0) })]
+          } catch {
             self.error = error.localizedDescription
             return nil
+          }
         }
+    }
+
+    private func availableAttachment(_ name: String, in folder: URL) -> URL {
+        let original = folder.appendingPathComponent(name)
+        let stem = original.deletingPathExtension().lastPathComponent
+        let suffix = original.pathExtension.isEmpty ? "" : "." + original.pathExtension
+        var file = original
+        var index = 1
+        while files.fileExists(atPath: file.path) {
+            file = folder.appendingPathComponent("\(stem) \(index)\(suffix)")
+            index += 1
+        }
+        return file
     }
 
     private func attachmentFolder(_ root: URL, note: URL, settings: VaultLinkSettings) throws -> URL {
@@ -392,7 +424,7 @@ final class Vault {
         return path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path
     }
 
-    func follow(_ target: String) -> URL? {
+    func follow(_ target: String, revealAttachment: Bool = false) -> URL? {
         let address = target.removingPercentEncoding ?? target
         if let url = URL(string: target), let scheme = url.scheme?.lowercased() {
             if ["https", "http", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
@@ -405,9 +437,12 @@ final class Vault {
             : (String(target.prefix(while: { $0 != "#" })).removingPercentEncoding ?? "")
         guard !path.isEmpty else { return nil }
         let currentFolder = selected?.deletingLastPathComponent() ?? root
-        if let attachment = VaultLinks.resolve(path, root: root, folder: currentFolder,
-                                               candidates: attachmentURLs, wiki: wiki) {
-            NSWorkspace.shared.activateFileViewerSelecting([attachment])
+        if let attachment = attachmentFile(target) {
+            if revealAttachment {
+                NSWorkspace.shared.activateFileViewerSelecting([attachment.url])
+            } else {
+                NSWorkspace.shared.open(attachment.url)
+            }
             return nil
         }
         let name = path.lowercased().hasSuffix(".md") ? path : path + ".md"

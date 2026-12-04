@@ -8,7 +8,7 @@ import swift from "highlight.js/lib/languages/swift";
 import json from "highlight.js/lib/languages/json";
 import yaml from "highlight.js/lib/languages/yaml";
 import { markdownExtras, sanitizeMarkdown } from "./markdown-extras.js";
-import { imageEmbed, wikiLink } from "./note-syntax.js";
+import { fileEmbed, imagePath, wikiLink } from "./note-syntax.js";
 
 for (const [name, language] of Object.entries({ javascript, typescript, python, bash, swift, json, yaml })) {
   hljs.registerLanguage(name, language);
@@ -41,8 +41,18 @@ renderer.inline.ruler.before("emphasis", "highlight", (state, silent) => {
 renderer.renderer.rules.image = (tokens, index) => {
   const token = tokens[index];
   const escape = renderer.utils.escapeHtml;
-  return `<img data-image-path="${escape(token.attrGet("src"))}" alt="${escape(token.content)}">`;
+  const source = token.attrGet("src");
+  const address = escape(source);
+  const size = /\|(\d{1,4})(?:x(\d{1,4}))?$/i.exec(token.content);
+  const alt = size ? token.content.slice(0, size.index) : token.content;
+  if (/\.(?:pdf|mp3|m4a|wav|ogg|flac|aac|mp4|m4v|mov|webm)(?:#.*)?$/i.test(source)) {
+    return `<span class="attachment-embed" data-attachment-path="${address}">${escape(alt)}</span>`;
+  }
+  return `<img data-image-path="${address}" alt="${escape(alt)}"${dimensions(size?.[1], size?.[2])}>`;
 };
+function dimensions(width, height) {
+  return `${Number(width) > 0 ? ` width="${width}"` : ""}${Number(height) > 0 ? ` height="${height}"` : ""}`;
+}
 renderer.core.ruler.after("inline", "tasks", ({ tokens }) => {
   for (let i = 2; i < tokens.length; i++) {
     const token = tokens[i];
@@ -62,20 +72,23 @@ renderer.renderer.rules.task_checkbox = (tokens, index) => {
   return `<input type="checkbox" aria-label="Toggle task" data-line="${line}" ${checked ? "checked" : ""}> `;
 };
 renderer.inline.ruler.before("image", "wiki-image", (state, silent) => {
-  const match = imageEmbed.exec(state.src.slice(state.pos, state.posMax));
-  if (!match) return false;
+  const match = fileEmbed.exec(state.src.slice(state.pos, state.posMax));
+  if (!match || /\.md$/i.test(match[1])) return false;
   if (!silent) {
     const token = state.push("wiki_image", "img", 0);
-    token.meta = { path: match[1], width: Number(match[2]) };
+    token.meta = { path: match[1], width: match[2], height: match[3] };
   }
   state.pos += match[0].length;
   return true;
 });
 renderer.renderer.rules.wiki_image = (tokens, index) => {
-  const { path, width } = tokens[index].meta;
+  const { path, width, height } = tokens[index].meta;
   const address = path.split("/").map(encodeURIComponent).join("/");
+  if (!imagePath.test(path)) {
+    return `<span class="attachment-embed" data-attachment-path="note:${renderer.utils.escapeHtml(address)}">${renderer.utils.escapeHtml(path)}</span>`;
+  }
   return `<img data-image-path="note:${renderer.utils.escapeHtml(address)}" alt="${renderer.utils.escapeHtml(path)}"` +
-    `${width > 0 ? ` width="${width}"` : ""}>`;
+    `${dimensions(width, height)}>`;
 };
 renderer.core.ruler.push("source_lines", ({ tokens }) => {
   for (const token of tokens) {

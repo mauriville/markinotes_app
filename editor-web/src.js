@@ -29,6 +29,15 @@ const post = (message) => window.webkit?.messageHandlers?.editor?.postMessage(me
 let nextImageId = 0;
 function loadImages(element, editorView) {
   renderDiagrams(element, editorView);
+  for (const attachment of element.querySelectorAll("[data-attachment-path]")) {
+    const id = String(nextImageId++);
+    attachment.dataset.attachmentId = id;
+    if (editorView) {
+      attachment.addEventListener("load", () => editorView.requestMeasure(), true);
+      attachment.addEventListener("loadedmetadata", () => editorView.requestMeasure(), true);
+    }
+    post({ type: "attachment", token: noteToken, url: attachment.dataset.attachmentPath, id });
+  }
   for (const image of element.querySelectorAll("img[data-image-path], img[src]")) {
     const path = image.dataset.imagePath ?? image.getAttribute("src");
     if (/^data:image\//i.test(path) && !image.dataset.imagePath) continue;
@@ -359,6 +368,11 @@ const extensions = [
       return true;
     },
     paste(event, view) {
+      const files = [...(event.clipboardData?.files ?? [])];
+      if (files.some(({ type }) => !type.startsWith("image/")) && window.webkit?.messageHandlers?.editor) {
+        post({ type: "paste-files", token: noteToken });
+        return true;
+      }
       return sendPastedImage(event.clipboardData?.files, view.state.selection.main);
     }
   }),
@@ -391,13 +405,27 @@ const extensions = [
 ];
 
 const view = new EditorView({ parent: editor, extensions });
+function attachmentMarkdown(attachment) {
+  const label = attachment.name.replace(/[\\[\]]/g, "\\$&");
+  const target = attachment.path.startsWith("[[") ? attachment.path : `[${label}](${attachment.path})`;
+  return `${attachment.embed ? "!" : ""}${target}`;
+}
+
+window.insertFiles = (token, files, position) => {
+  if (token !== noteToken || editor.hidden || !files.length) return;
+  const anchor = position ? view.posAtCoords(position, false) : null;
+  const source = files.map(attachmentMarkdown).join("\n");
+  view.dispatch(anchor === null ? view.state.replaceSelection(source) : {
+    changes: { from: anchor, insert: source },
+    selection: { anchor: anchor + source.length }
+  });
+  view.focus();
+};
+
 window.applyFormat = (token, action, attachment) => {
   if (token !== noteToken || editor.hidden) return;
   if (attachment) {
-    const label = attachment.name.replace(/[\\[\]]/g, "\\$&");
-    const target = attachment.path.startsWith("[[") ? attachment.path : `[${label}](${attachment.path})`;
-    const link = `${attachment.image ? "!" : ""}${target}`;
-    view.dispatch(view.state.replaceSelection(link));
+    view.dispatch(view.state.replaceSelection(attachmentMarkdown(attachment)));
   } else if (Object.hasOwn(inlineFormats, action)) {
     wrap(view, ...inlineFormats[action], true);
   } else if (action.startsWith("diagram:") && Object.hasOwn(diagrams, action.slice(8))) {
@@ -511,6 +539,50 @@ window.resolveImage = (token, id, source) => {
     else image.dispatchEvent(new Event("error"));
   }
 };
+window.resolveAttachment = (token, id, details) => {
+  if (token !== noteToken || !/^\d+$/.test(id)) return;
+  const card = document.querySelector(`[data-attachment-id="${id}"]`);
+  if (!card) return;
+  if (!details) {
+    card.textContent = `Missing: ${card.textContent}`;
+    card.classList.add("attachment-unavailable");
+  } else {
+    const meta = document.createElement("span");
+    meta.className = "attachment-meta";
+    const open = document.createElement("a");
+    open.href = card.dataset.attachmentPath;
+    open.textContent = details.name;
+    open.title = "Open attachment (⌘-click to reveal in Finder)";
+    meta.append(open, ` · ${details.size}`);
+    const reveal = document.createElement("a");
+    reveal.href = open.href;
+    reveal.dataset.revealAttachment = "true";
+    reveal.textContent = "Reveal in Finder";
+    meta.append(reveal);
+    card.replaceChildren(meta);
+    if (details.source && /^(?:audio|video)\//.test(details.mime)) {
+      const media = document.createElement(details.mime.startsWith("audio/") ? "audio" : "video");
+      media.controls = true;
+      media.preload = "metadata";
+      media.src = details.source;
+      media.addEventListener("error", () => {
+        const message = document.createElement("span");
+        message.textContent = "Cannot play this attachment.";
+        media.replaceWith(message);
+        view.requestMeasure();
+      }, { once: true });
+      card.append(media);
+    } else if (details.source && details.mime === "application/pdf") {
+      const preview = document.createElement("img");
+      preview.className = "attachment-pdf-page";
+      preview.alt = `First page of ${details.name}`;
+      preview.src = details.source;
+      meta.insertBefore(document.createTextNode(` · Page 1 of ${details.pages}`), reveal);
+      card.append(preview);
+    }
+  }
+  view.requestMeasure();
+};
 window.insertAttachment = (token, id, path) => {
   if (token !== noteToken) return;
   const range = attachments.get(id);
@@ -562,7 +634,7 @@ window.revealAnchor = (fragment) => {
   }
 };
 
-function followLink(href) {
+function followLink(href, reveal = false) {
   if (href.startsWith("#")) {
     const target = document.getElementById(href.slice(1));
     if (target) target.scrollIntoView({ block: "start" });
@@ -570,7 +642,7 @@ function followLink(href) {
   } else if (href.startsWith("note:%23")) {
     try { window.revealAnchor(decodeURIComponent(href.slice(8))); } catch { /* Invalid link. */ }
   } else {
-    post({ type: "link", url: href });
+    post({ type: "link", url: href, reveal: String(reveal) });
   }
 }
 
@@ -579,6 +651,6 @@ document.addEventListener("click", (event) => {
   if (!link) return;
   event.preventDefault();
   const href = link.getAttribute("href");
-  if (href) followLink(href);
+  if (href) followLink(href, event.metaKey || link.dataset.revealAttachment === "true");
 });
 post({ type: "ready" });

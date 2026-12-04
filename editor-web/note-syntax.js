@@ -2,7 +2,8 @@ export const inlineMath = /^\$(?![\s$])((?:\\.|[^$\\\n])+?)\$(?![\d$])/;
 export const noteTag = /^#[\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*/u;
 export const noteComment = /^%%[\s\S]*?%%/;
 export const wikiLink = /^\[\[([^\]\n]+)\]\]/;
-export const imageEmbed = /^!\[\[([^|\]\n]+\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp|tiff?))(?:\|(\d{1,4}))?\]\]/i;
+export const fileEmbed = /^!\[\[([^|\]\n]+\.[^./|\]\s]+)(?:\|(\d{1,4})(?:x(\d{1,4}))?)?\]\]/i;
+export const imagePath = /\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp|tiff?)$/i;
 export const footnoteRef = /^\[\^([\w-]+)\](?!:)/;
 
 const highlightDelimiter = { resolve: "Highlight", mark: "HighlightMark" };
@@ -22,7 +23,7 @@ export const highlightSyntax = {
 
 export const noteSyntax = {
   defineNodes: ["NoteMath", "NoteDisplayMath", "NoteTag", "NoteComment", "NoteCommentBlock", "WikiLink",
-    "WikiImage", "FootnoteReference", "NoteInlineHTML"],
+    "WikiImage", "WikiAttachment", "FootnoteReference", "NoteInlineHTML"],
   parseInline: [{
     name: "NoteSyntax",
     before: "HTMLTag",
@@ -45,8 +46,9 @@ export const noteSyntax = {
         match = /^<(u|kbd|sup|sub|mark|small|abbr|span|b|i|strong|em|s|del|ins)\b[^>\n]*>.*?<\/\1\s*>|^<(?:br|img)\b[^>\n]*>/i.exec(source);
         type = "NoteInlineHTML";
       } else if (code === 33) {
-        match = imageEmbed.exec(source);
-        type = "WikiImage";
+        match = fileEmbed.exec(source);
+        if (match && /\.md$/i.test(match[1])) return -1;
+        type = match && imagePath.test(match[1]) ? "WikiImage" : "WikiAttachment";
       } else {
         match = wikiLink.exec(source) || footnoteRef.exec(source);
         type = source.startsWith("[^") ? "FootnoteReference" : "WikiLink";

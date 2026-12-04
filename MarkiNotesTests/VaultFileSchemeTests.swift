@@ -4,6 +4,36 @@ import WebKit
 
 final class VaultFileSchemeTests: XCTestCase {
     @MainActor
+    func testPDFImportUsesConfiguredFolderAndDoesNotCopyVaultFilesAgain() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = base.appendingPathComponent("Vault", isDirectory: true)
+        let config = root.appendingPathComponent(".obsidian")
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        let suite = "MarkiNotesTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: base)
+        }
+        let note = root.appendingPathComponent("Note.md")
+        let pdf = base.appendingPathComponent("Report.pdf")
+        try Data().write(to: note)
+        try Data("%PDF-1.4".utf8).write(to: pdf)
+        try Data(#"{"attachmentFolderPath":"Media","useMarkdownLinks":false}"#.utf8)
+            .write(to: config.appendingPathComponent("app.json"))
+        let vault = Vault(defaults: defaults)
+        vault.open(root)
+        vault.select(try XCTUnwrap(vault.notes.first?.url))
+        let imported = vault.importAttachments([pdf, pdf], token: vault.editorToken)
+        XCTAssertEqual(imported.compactMap { $0["name"] as? String }, ["Report.pdf", "Report 1.pdf"])
+        XCTAssertEqual(imported.first?["embed"] as? Bool, true)
+        XCTAssertEqual(vault.attachmentFile("note:Report.pdf")?.mime, "application/pdf")
+        let existing = root.appendingPathComponent("Media/Report.pdf")
+        XCTAssertEqual(vault.importAttachments([existing], token: vault.editorToken).first?["name"] as? String, "Report.pdf")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: existing.deletingLastPathComponent().path).count, 2)
+    }
+
+    @MainActor
     func testWebViewLoadsAnImageThroughTheScheme() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
