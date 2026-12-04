@@ -59,6 +59,14 @@ struct MarkiNotesApp: App {
                 }.disabled(vault.recents.isEmpty)
             }
             CommandMenu("Workspace") {
+                Button("Search Notes") {
+                    let item = NSApp.keyWindow?.toolbar?.items.first {
+                        $0.itemIdentifier == WorkspaceSplitView.Controller.searchID
+                    } as? NSSearchToolbarItem
+                    item?.beginSearchInteraction()
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(vault.root == nil)
                 Button(editorMode == .reading ? "Edit Markdown" : "Read Markdown") {
                     editorMode = editorMode == .reading ? lastEditingMode : .reading
                 }
@@ -85,25 +93,21 @@ struct Workspace: View {
     @Bindable var vault: Vault
     @Binding var showTerminal: Bool
     @Binding var editorMode: EditorMode
-    @FocusState private var searchFocused: Bool
-    @FocusState private var notesFocused: Bool
     @State private var editorActions = EditorActions()
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Group {
             if let root = vault.root {
-                NavigationSplitView {
-                    sidebar(root)
-                } content: {
-                    notesRows.navigationSplitViewColumnWidth(min: 185, ideal: 260)
-                } detail: {
-                    detail(root)
-                }
-                .vaultWindowTitle(root.lastPathComponent)
-                .toolbar { workspaceToolbar }
-                .defaultFocus($notesFocused, true)
-                .background { searchShortcut }
+                WorkspaceSplitView(
+                    vault: vault,
+                    sidebar: AnyView(sidebar(root)),
+                    notes: AnyView(notesRows),
+                    editor: AnyView(detail(root)),
+                    formatting: AnyView(EditorToolbar(actions: editorActions)
+                        .disabled(vault.selected == nil || editorMode == .reading)),
+                    noteActions: AnyView(noteActionsButton)
+                )
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "note.text").font(.system(size: 42, weight: .light))
@@ -183,54 +187,19 @@ struct Workspace: View {
                     .accessibilityLabel("New Folder")
             }.padding(10).background(.bar)
         }
-        .navigationSplitViewColumnWidth(min: 155, ideal: 195)
     }
 
-    @ToolbarContentBuilder
-    private var workspaceToolbar: some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            ToolbarItem(placement: .navigation) {
-                HStack(spacing: 8) {
-                    toolbarSearch.glassEffect(.regular, in: .capsule)
-                    toolbarNewNote
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.circle)
-                        .controlSize(.large)
-                }
-            }
-            .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) { toolbarSearch }
-            ToolbarItem(placement: .navigation) { toolbarNewNote }
+    private var noteActionsButton: some View {
+        Menu {
+            if let note = vault.selected { noteActions(note) }
+        } label: {
+            Label("Note Actions", systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
         }
-        ToolbarItem(placement: .principal) {
-            EditorToolbar(actions: editorActions)
-                .disabled(vault.selected == nil || editorMode == .reading)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            if let note = vault.selected {
-                Menu { noteActions(note) } label: {
-                    Label("Note Actions", systemImage: "ellipsis.circle")
-                }
-            }
-        }
-    }
-
-    private var toolbarSearch: some View {
-        noteSearch
-            .frame(width: 190)
-            .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var toolbarNewNote: some View {
-        Button("New Note", systemImage: "square.and.pencil", action: vault.newNote)
-            .labelStyle(.iconOnly)
-            .help("New Note (⌘N)")
-    }
-
-    private var searchShortcut: some View {
-        Button("Search Notes") { searchFocused = true }
-            .keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .disabled(vault.selected == nil)
+        .padding(.horizontal, 6)
     }
 
     private var notesRows: some View {
@@ -249,33 +218,12 @@ struct Workspace: View {
                     .contextMenu { noteActions(note.url) }
             }
         }
-        .focused($notesFocused)
         .overlay {
             if vault.visibleNotes.isEmpty {
                 Text(vault.query.isEmpty ? "No notes here yet" : "No matching notes")
                     .foregroundStyle(.secondary).allowsHitTesting(false)
             }
         }
-    }
-
-    private var noteSearch: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search notes", text: $vault.query)
-                .textFieldStyle(.plain)
-                .focused($searchFocused)
-                .onExitCommand {
-                    if vault.query.isEmpty { searchFocused = false }
-                    else { vault.query = "" }
-                }
-            if !vault.query.isEmpty {
-                Button("Clear Search", systemImage: "xmark.circle.fill") { vault.query = "" }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 11)
-        .font(.system(size: 13))
-        .frame(height: 36)
     }
 
     @ViewBuilder
@@ -405,17 +353,5 @@ struct Workspace: View {
             return Text("\(minutes) min read")
         }
         return Text("Ln \(editorActions.line), Col \(editorActions.column)")
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func vaultWindowTitle(_ title: String) -> some View {
-        if #available(macOS 15.0, *) {
-            navigationTitle(title)
-                .toolbar(removing: .title)
-        } else {
-            navigationTitle("")
-        }
     }
 }
