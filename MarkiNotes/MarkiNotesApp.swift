@@ -4,6 +4,13 @@ import Combine
 enum EditorMode: String, CaseIterable, Identifiable {
     case source, livePreview, reading
     var id: Self { self }
+    var icon: String {
+        switch self {
+        case .source: "chevron.left.forwardslash.chevron.right"
+        case .livePreview: "pencil.line"
+        case .reading: "book"
+        }
+    }
     var title: String {
         switch self {
         case .source: "Source"
@@ -333,11 +340,23 @@ struct Workspace: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Picker("Editor Mode", selection: $editorMode) {
-                    ForEach(EditorMode.allCases) { mode in Text(mode.title).tag(mode) }
+                Divider().frame(height: 14)
+                HStack(spacing: 4) {
+                    ForEach(EditorMode.allCases) { mode in
+                        Toggle(isOn: Binding(
+                            get: { editorMode == mode },
+                            set: { if $0 { editorMode = mode } }
+                        )) {
+                            Label(mode.title, systemImage: mode.icon)
+                        }
+                        .toggleStyle(.button)
+                        .labelStyle(.iconOnly)
+                        .accessibilityAddTraits(editorMode == mode ? .isSelected : [])
+                        .help(mode == .reading ? "Reading (⌘E)" : mode.title)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Editor Mode")
                 .fixedSize()
                 .disabled(vault.selected == nil)
             }
