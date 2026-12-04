@@ -115,6 +115,7 @@ tr:nth-child(even) td { background: color-mix(in srgb, var(--panel) 48%, transpa
 #preview table { display: block; max-width: 100%; overflow-x: auto; }
 a { color: var(--accent); }
 a[href^="note:"] { text-decoration-style: dotted; text-underline-offset: .18em; }
+a.missing-note { color: var(--muted); text-decoration-style: dotted; }
 :is(button, a, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 img { max-width: 100%; object-fit: contain; }
 img:not([height]) { height: auto; }

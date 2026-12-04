@@ -5,10 +5,24 @@ struct VaultLinkSettings: Decodable {
     var useMarkdownLinks: Bool?
     var newLinkFormat: String?
     var alwaysUpdateLinks: Bool?
+    var newFileLocation: String?
+    var newFileFolderPath: String?
+    var userIgnoreFilters: [String]?
+    var trashOption: String?
+
+    func excludes(_ path: String) -> Bool {
+        (userIgnoreFilters ?? []).contains { filter in
+            if filter.count > 2, filter.hasPrefix("/"), filter.hasSuffix("/") {
+                return path.range(of: String(filter.dropFirst().dropLast()), options: .regularExpression) != nil
+            }
+            let prefix = filter.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return !prefix.isEmpty && (path == prefix || path.hasPrefix(prefix + "/"))
+        }
+    }
 
     static func read(from root: URL) -> Self {
-        let config = root.appendingPathComponent(".obsidian/app.json").resolvingSymlinksInPath()
-        guard config.pathComponents.starts(with: root.resolvingSymlinksInPath().pathComponents),
+        let config = root.appendingPathComponent(".obsidian/app.json")
+        guard VaultLinks.contains(config, in: root),
               let data = try? Data(contentsOf: config),
               let settings = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         return settings

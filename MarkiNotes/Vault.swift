@@ -8,6 +8,7 @@ struct Note: Identifiable, Hashable {
     let modified: Date
     let excerpt: String
     let aliases: [String]
+    var downloading = false
     var id: URL { url }
     var title: String { url.deletingPathExtension().lastPathComponent }
 }
@@ -28,7 +29,7 @@ final class Vault {
     private(set) var externalPreviousURL: URL?
     private(set) var linkUpdateStatus: String?
     private var watcher: VaultWatcher?
-    var needsPolling: Bool { root != nil && watcher == nil }
+    var needsPolling: Bool { root != nil && initialScan == nil && (watcher == nil || notes.contains(where: \.downloading)) }
     private(set) var pins: Set<String> = []
     var folder: URL?
     var query = ""
@@ -37,6 +38,7 @@ final class Vault {
     private var savedData = Data()
     private(set) var dirty = false
     private var saveTask: Task<Void, Never>?
+    private var initialScan: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -46,7 +48,7 @@ final class Vault {
         // Older versions restored the first recent; an empty string records an explicit close.
         let lastPath = defaults.string(forKey: "openVault") ?? recents.first?.path
         if let lastPath, !lastPath.isEmpty, files.fileExists(atPath: lastPath) {
-            open(URL(fileURLWithPath: lastPath, isDirectory: true))
+            open(URL(fileURLWithPath: lastPath, isDirectory: true), background: true)
         }
     }
 
@@ -66,6 +68,8 @@ final class Vault {
         guard root != nil, flush() else { return }
         saveTask?.cancel()
         saveTask = nil
+        initialScan?.cancel()
+        initialScan = nil
         watcher = nil
         root = nil
         folder = nil
@@ -84,8 +88,9 @@ final class Vault {
             guard folder == nil || note.folder == folder else { return false }
             guard !query.isEmpty else { return true }
             return note.title.localizedCaseInsensitiveContains(query)
-                || (note.url == selected ? text : (try? String(contentsOf: note.url, encoding: .utf8)) ?? "")
-                    .localizedCaseInsensitiveContains(query)
+                || (!note.downloading &&
+                    (note.url == selected ? text : (try? String(contentsOf: note.url, encoding: .utf8)) ?? "")
+                        .localizedCaseInsensitiveContains(query))
         }.sorted {
             if isPinned($0.url) != isPinned($1.url) { return isPinned($0.url) }
             if $0.modified != $1.modified { return $0.modified > $1.modified }
@@ -113,10 +118,15 @@ final class Vault {
         }
     }
 
-    func open(_ url: URL) {
+    func open(_ url: URL, background: Bool = true) {
         guard flush() else { return }
         perform {
-            _ = try files.contentsOfDirectory(atPath: url.path)
+            var directory: ObjCBool = false
+            guard files.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue else {
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+            initialScan?.cancel()
+            initialScan = nil
             let url = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
             root = url
             defaults.set(url.path, forKey: "openVault")
@@ -124,34 +134,95 @@ final class Vault {
             linkUpdateStatus = nil
             query = ""
             resetEditor()
+            notes = []
+            folders = []
+            attachmentURLs = []
             recents.removeAll { $0.path == url.path }
             recents.insert(url, at: 0)
             recents = Array(recents.prefix(10))
             defaults.set(recents.map(\.path), forKey: "recentVaults")
             pins = Set(defaults.stringArray(forKey: pinKey) ?? [])
-            watcher = VaultWatcher(root: url) { [weak self] in self?.refresh() }
-            refresh()
+            watcher = VaultWatcher(root: url) { [weak self] in self?.scheduleScan() }
+            if background {
+                scheduleScan()
+            } else {
+                refresh()
+            }
+        }
+    }
+
+    func scheduleScan() {
+        guard let root else { return }
+        initialScan?.cancel()
+        let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
+        initialScan = Task {
+            let worker = Task.detached(priority: .utility) { Self.scan(root: root, known: known) }
+            let snapshot = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled, self.root == root else { return }
+            initialScan = nil
+            apply(snapshot)
         }
     }
 
     func refresh() {
         guard let root else { return }
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        initialScan?.cancel()
+        initialScan = nil
+        apply(Self.scan(root: root, known: Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })))
+    }
+
+    private struct Snapshot: Sendable {
+        var folders: [URL] = []
+        var notes: [Note] = []
+        var attachments: [URL] = []
+    }
+
+    nonisolated private static func scan(root: URL, known: [URL: Note]) -> Snapshot? {
+        let files = FileManager.default
+        let settings = VaultLinkSettings.read(from: root)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey,
+            .contentModificationDateKey, .ubiquitousItemDownloadingStatusKey]
         guard let enumerator = files.enumerator(at: root, includingPropertiesForKeys: Array(keys),
-                                               options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
-        let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
+                                               options: [.skipsPackageDescendants]) else { return nil }
         var newFolders: [URL] = []
         var newNotes: [Note] = []
         var newAttachments: [URL] = []
+        let rootPath: [String]
+        if let physical = realpath(root.path, nil) {
+            rootPath = URL(fileURLWithPath: String(cString: physical)).pathComponents
+            free(physical)
+        } else {
+            rootPath = root.pathComponents
+        }
         for case let url as URL in enumerator {
+            if Task.isCancelled { return nil }
             guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            let placeholder = url.lastPathComponent.hasPrefix(".") && url.pathExtension == "icloud"
+            let item = placeholder
+                ? url.deletingLastPathComponent().appendingPathComponent(String(url.deletingPathExtension().lastPathComponent.dropFirst()))
+                : url
+            let components = item.pathComponents
+            let base = components.starts(with: root.pathComponents) ? root.pathComponents : rootPath
+            let path = components.dropFirst(base.count).joined(separator: "/")
+            if item.lastPathComponent.hasPrefix(".") || settings.excludes(path) {
+                enumerator.skipDescendants()
+                continue
+            }
             if values.isSymbolicLink == true {
                 enumerator.skipDescendants()
             } else if values.isDirectory == true {
                 newFolders.append(url)
-            } else if values.isRegularFile == true && url.pathExtension.lowercased() == "md" {
+            } else if values.isRegularFile == true && item.pathExtension.lowercased() == "md" {
                 let date = values.contentModificationDate ?? .distantPast
-                if let old = known[url], old.modified == date {
+                if placeholder || values.ubiquitousItemDownloadingStatus == .notDownloaded {
+                    try? files.startDownloadingUbiquitousItem(at: item)
+                    newNotes.append(Note(url: item, folder: item.deletingLastPathComponent(),
+                                         modified: date, excerpt: "Downloading from iCloud…", aliases: [], downloading: true))
+                } else if let old = known[url], old.modified == date, !old.downloading {
                     newNotes.append(old)
                 } else {
                     let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
@@ -167,9 +238,18 @@ final class Vault {
                 newAttachments.append(url)
             }
         }
-        attachmentURLs = newAttachments
-        let sortedFolders = newFolders.sorted { relative($0).localizedStandardCompare(relative($1)) == .orderedAscending }
-        let sortedNotes = newNotes.sorted { $0.url.path < $1.url.path }
+        let unique = Dictionary(newNotes.map { ($0.url.path, $0) }, uniquingKeysWith: { first, second in
+            first.downloading ? second : first
+        })
+        return Snapshot(folders: newFolders.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending },
+                        notes: unique.values.sorted { $0.url.path < $1.url.path }, attachments: newAttachments)
+    }
+
+    private func apply(_ snapshot: Snapshot?) {
+        guard let snapshot else { return }
+        attachmentURLs = snapshot.attachments
+        let sortedFolders = snapshot.folders
+        let sortedNotes = snapshot.notes
         if folders != sortedFolders { folders = sortedFolders }
         if notes != sortedNotes { notes = sortedNotes }
         if let folder, !folders.contains(folder) { self.folder = nil }
@@ -189,6 +269,11 @@ final class Vault {
 
     func select(_ url: URL?) {
         guard url != selected, flush() else { return }
+        if let url, notes.contains(where: { $0.url == url && $0.downloading }) {
+            try? files.startDownloadingUbiquitousItem(at: url)
+            error = "Downloading from iCloud… Try opening this note again once it’s available."
+            return
+        }
         guard let url else { resetEditor(); return }
         perform {
             let data = try Data(contentsOf: url)
@@ -253,10 +338,13 @@ final class Vault {
     }
 
     func newNote() {
-        guard let destination = folder ?? root, flush() else { return }
+        guard let root, flush() else { return }
         perform {
+            let destination = try newNoteFolder(root)
+            try files.createDirectory(at: destination, withIntermediateDirectories: true)
             let url = uniqueNote(in: destination, title: "Untitled")
             try Data().write(to: url, options: .withoutOverwriting)
+            if folder != nil, folder?.path != destination.path { folder = nil }
             query = ""
             refresh()
             select(url)
@@ -284,13 +372,33 @@ final class Vault {
     }
 
     func trash(_ url: URL) {
-        guard flush() else { return }
+        guard let root, VaultLinks.contains(url, in: root), flush() else { return }
         perform {
-            try files.trashItem(at: url, resultingItemURL: nil)
+            if VaultLinkSettings.read(from: root).trashOption == "local" {
+                let trash = root.appendingPathComponent(".trash", isDirectory: true)
+                guard VaultLinks.contains(trash, in: root) else { throw CocoaError(.fileWriteNoPermission) }
+                try files.createDirectory(at: trash, withIntermediateDirectories: true)
+                try files.moveItem(at: url, to: availableAttachment(url.lastPathComponent, in: trash))
+            } else {
+                try files.trashItem(at: url, resultingItemURL: nil)
+            }
             if isPinned(url) { togglePin(url) }
             if selected == url { resetEditor() }
             refresh()
         }
+    }
+
+    private func newNoteFolder(_ root: URL) throws -> URL {
+        let settings = VaultLinkSettings.read(from: root)
+        let destination: URL
+        switch settings.newFileLocation {
+        case "root": destination = root
+        case "current": destination = selected?.deletingLastPathComponent() ?? folder ?? root
+        case "folder": destination = root.appendingPathComponent(settings.newFileFolderPath ?? "", isDirectory: true)
+        default: destination = folder ?? root
+        }
+        guard VaultLinks.contains(destination, in: root) else { throw CocoaError(.fileWriteNoPermission) }
+        return destination.standardizedFileURL
     }
 
     func relative(_ url: URL) -> String {
@@ -449,6 +557,7 @@ final class Vault {
         let destination = VaultLinks.resolve(name, root: root, folder: currentFolder,
                                              candidates: notes.map(\.url), wiki: wiki, aliases: linkAliases)
         guard let destination else {
+            if wiki { return createLinkedNote(name, root: root, currentFolder: currentFolder) }
             error = "No note named “\(name)” was found in this vault."
             return nil
         }
@@ -457,6 +566,52 @@ final class Vault {
         query = ""
         select(destination)
         return selected == destination ? destination : nil
+    }
+
+    func isMissingWikiLink(_ target: String) -> Bool {
+        guard let root, target.hasPrefix("note:"), let decoded = target.dropFirst(5).removingPercentEncoding else { return false }
+        let path = String(decoded.prefix { $0 != "#" })
+        guard !path.isEmpty, attachmentFile(target) == nil else { return false }
+        let name = path.lowercased().hasSuffix(".md") ? path : path + ".md"
+        return VaultLinks.resolve(name, root: root, folder: selected?.deletingLastPathComponent() ?? root,
+                                  candidates: notes.map(\.url), wiki: true, aliases: linkAliases) == nil
+    }
+
+    private func createLinkedNote(_ name: String, root: URL, currentFolder: URL) -> URL? {
+        guard flush() else { return nil }
+        do {
+            let path = name.hasPrefix("/") ? String(name.dropFirst()) : name
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            let explicitRelative = path.hasPrefix("./") || path.hasPrefix("../")
+            guard let last = parts.last, !last.hasPrefix("."), !last.isEmpty,
+                  parts.allSatisfy({ !$0.isEmpty && !$0.contains(where: { $0 == ":" || $0 == "\\" || $0.isNewline || $0 == "\0" }) }),
+                  !parts.contains(where: { $0.hasPrefix(".") && $0 != "." && $0 != ".." }),
+                  explicitRelative || !parts.contains(where: { $0 == "." || $0 == ".." }) else {
+                throw CocoaError(.fileWriteInvalidFileName)
+            }
+            if !path.contains("/"), !name.hasPrefix("/"),
+               notes.contains(where: { $0.url.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame }) ||
+               linkAliases[name.lowercased()] != nil {
+                error = "More than one note matches “\(name)”. Use the full vault path."
+                return nil
+            }
+            let base = explicitRelative ? currentFolder : (path.contains("/") || name.hasPrefix("/") ? root : try newNoteFolder(root))
+            let destination = base.appendingPathComponent(path).standardizedFileURL
+            guard VaultLinks.contains(destination, in: root),
+                  !VaultLinkSettings.read(from: root).excludes(relative(destination)) else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: destination, options: .withoutOverwriting)
+            folder = nil
+            query = ""
+            select(destination)
+            scheduleScan()
+            return selected == destination ? destination : nil
+        } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
     }
 
     private var linkAliases: [String: [URL]] {

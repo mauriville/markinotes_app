@@ -71,14 +71,13 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
             addSplitViewItem(editorItem)
         }
 
-        override func viewWillAppear() {
-            super.viewWillAppear()
-            installToolbar()
-        }
-
         override func viewDidAppear() {
             super.viewDidAppear()
-            installToolbar()
+            // Let the hosting window finish its own toolbar layout before replacing it.
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.installToolbar()
+            }
         }
 
         private func installToolbar() {

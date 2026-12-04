@@ -2,6 +2,39 @@ import XCTest
 @testable import MarkiNotes
 
 final class LinkUpdateTests: XCTestCase {
+    @MainActor
+    func testObsidianNoteLocationExclusionsMissingLinksAndLocalTrash() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "MarkiNotesTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? files.removeItem(at: root)
+        }
+        for directory in [".obsidian", "Ignore"] {
+            try files.createDirectory(at: root.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        try Data().write(to: root.appendingPathComponent("Ignore/Hidden.md"))
+        try Data().write(to: root.appendingPathComponent(".Cloud.md.icloud"))
+        try Data(#"{"newFileLocation":"folder","newFileFolderPath":"Inbox","userIgnoreFilters":["Ignore"],"trashOption":"local"}"#.utf8)
+            .write(to: root.appendingPathComponent(".obsidian/app.json"))
+        let vault = Vault(defaults: defaults)
+        vault.open(root, background: false)
+        XCTAssertEqual(VaultLinkSettings.read(from: root).userIgnoreFilters, ["Ignore"])
+        XCTAssertEqual(vault.notes.map(\.title), ["Cloud"], "\(root.path): \(vault.notes.map { $0.url.path })")
+        XCTAssertTrue(vault.notes[0].downloading)
+        vault.newNote()
+        XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("Inbox/Untitled.md").path))
+        XCTAssertTrue(vault.isMissingWikiLink("note:New%20idea"))
+        let created = try XCTUnwrap(vault.follow("note:New%20idea"))
+        XCTAssertEqual(created.lastPathComponent, "New idea.md")
+        XCTAssertEqual(created.deletingLastPathComponent().lastPathComponent, "Inbox")
+        XCTAssertNil(vault.follow("note:../../Outside"))
+        vault.trash(created)
+        XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent(".trash/New idea.md").path))
+        XCTAssertFalse(files.fileExists(atPath: created.path))
+    }
     private let root = URL(fileURLWithPath: "/Vault", isDirectory: true)
 
     func testPreservesLinkSyntaxAndSkipsCode() {
@@ -66,7 +99,7 @@ final class LinkUpdateTests: XCTestCase {
         try Data().write(to: source)
         try Data("[[Old]]".utf8).write(to: link)
         let vault = Vault(defaults: defaults)
-        vault.open(folder)
+        vault.open(folder, background: false)
         let original = try XCTUnwrap(vault.notes.first { $0.title == "Old" }?.url)
         vault.relocate(original, to: destination) { _, _ in .cancel }
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))

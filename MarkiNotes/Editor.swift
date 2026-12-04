@@ -190,6 +190,13 @@ struct MarkdownEditor: NSViewRepresentable {
                         pendingAnchor = (note, fragment)
                     }
                 }
+            case "link-status":
+                if let editor, payload["token"] == editor.token, let id = payload["id"],
+                   let target = payload["url"] {
+                    browser?.callAsyncJavaScript("window.resolveLinkStatus(token, id, missing)",
+                        arguments: ["token": editor.token, "id": id, "missing": editor.vault.isMissingWikiLink(target)],
+                        in: nil, in: .page, completionHandler: nil)
+                }
             case "image":
                 if let editor, let target = payload["url"], let id = payload["id"],
                    payload["token"] == editor.token, let root = editor.vault.root {

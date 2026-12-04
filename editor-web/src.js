@@ -29,6 +29,7 @@ const post = (message) => window.webkit?.messageHandlers?.editor?.postMessage(me
 let nextImageId = 0;
 function loadImages(element, editorView) {
   renderDiagrams(element, editorView);
+  checkWikiLinks(element);
   for (const attachment of element.querySelectorAll("[data-attachment-path]")) {
     const id = String(nextImageId++);
     attachment.dataset.attachmentId = id;
@@ -442,7 +443,24 @@ editor.addEventListener("mousedown", (event) => {
   view.dispatch({ selection: { anchor } });
   view.focus();
 });
-window.setNoteNames = (names) => { noteNames = names; };
+function checkWikiLinks(container) {
+  for (const link of container.querySelectorAll('a[href^="note:"]')) {
+    const id = String(nextImageId++);
+    link.dataset.linkStatusId = id;
+    post({ type: "link-status", token: noteToken, id, url: link.getAttribute("href") });
+  }
+}
+
+window.resolveLinkStatus = (token, id, missing) => {
+  if (token !== noteToken || !/^\d+$/.test(id)) return;
+  document.querySelector(`[data-link-status-id="${id}"]`)?.classList.toggle("missing-note", missing);
+};
+
+window.setNoteNames = (names) => {
+  noteNames = names;
+  checkWikiLinks(editor);
+  checkWikiLinks(preview);
+};
 window.loadNote = ({ token, text, focus }) => {
   loading = true;
   attachments.clear();

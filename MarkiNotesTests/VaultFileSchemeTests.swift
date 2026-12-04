@@ -22,7 +22,7 @@ final class VaultFileSchemeTests: XCTestCase {
         try Data(#"{"attachmentFolderPath":"Media","useMarkdownLinks":false}"#.utf8)
             .write(to: config.appendingPathComponent("app.json"))
         let vault = Vault(defaults: defaults)
-        vault.open(root)
+        vault.open(root, background: false)
         vault.select(try XCTUnwrap(vault.notes.first?.url))
         let imported = vault.importAttachments([pdf, pdf], token: vault.editorToken)
         XCTAssertEqual(imported.compactMap { $0["name"] as? String }, ["Report.pdf", "Report 1.pdf"])

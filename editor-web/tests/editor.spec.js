@@ -3,6 +3,26 @@ import { fixture } from "../fixture.js";
 
 const pageURL = new URL("../../MarkiNotes/Resources/editor/index.html", import.meta.url).href;
 
+test("shows a missing wiki link without changing its click target", async ({ page }) => {
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.messages = [];
+    window.webkit = { messageHandlers: { editor: { postMessage(message) {
+      window.messages.push(message);
+      if (message.type === "link-status") {
+        queueMicrotask(() => window.resolveLinkStatus(message.token, message.id, true));
+      }
+    } } } };
+    window.loadNote({ token: "links", text: "# Draft\n\n[[Projects/New note]]", focus: false });
+    window.setMode("reading");
+  });
+  const link = page.getByRole("link", { name: "Projects/New note" });
+  await expect(link).toHaveClass("missing-note");
+  await link.click();
+  expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "link")?.url))
+    .toBe("note:Projects%2FNew%20note");
+});
+
 test("imported PDFs enter the note as embeds in both link styles", async ({ page }) => {
   await page.goto(pageURL);
   await page.evaluate(() => {

@@ -136,7 +136,7 @@ struct Workspace: View {
         .onChange(of: vault.root) { _, root in
             if root == nil { showTerminal = false }
         }
-        .onReceive(refreshTimer) { _ in if vault.needsPolling { vault.refresh() } }
+        .onReceive(refreshTimer) { _ in if vault.needsPolling { vault.scheduleScan() } }
         .task(id: vault.linkUpdateStatus) {
             guard vault.linkUpdateStatus != nil else { return }
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
