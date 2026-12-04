@@ -10,7 +10,7 @@ const inlineStyles = {
   Highlight: "highlight"
 };
 const blockKinds = new Set(["Table", "HorizontalRule", "HTMLBlock", "NoteDisplayMath", "NoteCommentBlock",
-  "Properties", "Diagram", "Callout"]);
+  "Properties", "Diagram", "CodeCard", "Callout"]);
 const inlineKinds = new Set(["Image", "Link", "Autolink", "URL", "WikiLink", "WikiImage", "NoteMath", "NoteInlineHTML"]);
 const markers = new Set(["HeaderMark", "EmphasisMark", "CodeMark", "StrikethroughMark", "HighlightMark", "QuoteMark"]);
 
@@ -43,6 +43,9 @@ class RenderedMarkdown extends WidgetType {
           const dividers = [...line.text.matchAll(/(?<!\\)\|/g)];
           const index = cell.cellIndex - Number(!line.text.trimStart().startsWith("|"));
           anchor = index < 0 ? line.from : line.from + (dividers[index]?.index ?? 0) + 1;
+        }
+        if (this.kind === "CodeCard" && this.source.includes("\n")) {
+          anchor = Math.min(view.state.doc.length, anchor + this.source.indexOf("\n") + 1);
         }
         view.dispatch({ selection: { anchor } });
         view.focus();
@@ -127,7 +130,8 @@ export function livePreview(render, loadImages) {
         const { name, from, to } = node;
         if (to <= properties) return false;
         const line = state.doc.lineAt(from);
-        const kind = name === "FencedCode" && /^\s*(?:`{3,}|~{3,})mermaid\s*$/i.test(line.text) ? "Diagram"
+        const kind = name === "FencedCode"
+          ? (/^\s*(?:`{3,}|~{3,})mermaid\s*$/i.test(line.text) ? "Diagram" : "CodeCard")
           : name === "Blockquote" && /^>\s*\[![\w-]+\]/.test(line.text) ? "Callout" : name;
         if (kind === "NoteDisplayMath" || kind === "NoteCommentBlock") {
           const source = state.doc.sliceString(from, to).trim();
@@ -153,6 +157,7 @@ export function livePreview(render, loadImages) {
     const ranges = [];
     const seen = new Set();
     const listIndent = new Map();
+    const preserveSpacing = new Set();
     for (const viewport of view.visibleRanges) syntaxTree(state).iterate({
       ...viewport,
       enter(node) {
@@ -169,14 +174,18 @@ export function livePreview(render, loadImages) {
           const last = Math.min(state.doc.lineAt(to).number, state.doc.lineAt(viewport.to).number);
           const first = Math.max(line.number, state.doc.lineAt(viewport.from).number);
           const css = name === "FencedCode" ? "live-code-line" : "live-quote-line";
+          const callout = name === "Blockquote" && /^>\s*\[!([\w-]+)\][+-]?\s*/.exec(line.text);
           const marker = name === "ListItem"
             && /^([ \t]*(?:[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)/.exec(line.text);
           for (let i = first; i <= last; i++) {
             const current = state.doc.line(i);
+            if (name === "FencedCode") preserveSpacing.add(current.from);
             if (marker) {
               listIndent.set(current.from, marker[1].length);
             } else if (name !== "ListItem") {
-              ranges.push(Decoration.line({ class: css }).range(current.from));
+              const calloutClass = callout
+                ? ` callout-edit${i === line.number ? " callout-edit-title" : ""}` : "";
+              ranges.push(Decoration.line({ class: css + calloutClass }).range(current.from));
             }
           }
         }
@@ -218,12 +227,26 @@ export function livePreview(render, loadImages) {
         if (!selected && name === "FootnoteReference") {
           ranges.push(Decoration.replace({}).range(from, from + 2), Decoration.replace({}).range(to - 1, to));
         }
+        const structural = name === "HeaderMark" || name === "QuoteMark";
         if ((!selected && name === "NoteComment" && to <= line.to)
-          || (markers.has(name) && parent?.name !== "FencedCode" && !active(state, parent?.from ?? from, parent?.to ?? to))) {
-          ranges.push(Decoration.replace({}).range(from, to));
+          || (markers.has(name) && parent?.name !== "FencedCode"
+            && !(structural ? selected : active(state, parent?.from ?? from, parent?.to ?? to)))) {
+          const end = structural && state.doc.sliceString(to, to + 1) === " " ? to + 1 : to;
+          ranges.push(Decoration.replace({}).range(from, end));
         }
       }
     });
+    const blankLines = new Set();
+    for (const viewport of view.visibleRanges) {
+      const last = state.doc.lineAt(viewport.to).number;
+      for (let i = state.doc.lineAt(viewport.from).number; i <= last; i++) {
+        const line = state.doc.line(i);
+        if (!line.length && !preserveSpacing.has(line.from) && !active(state, line.from, line.to)) {
+          blankLines.add(line.from);
+        }
+      }
+    }
+    for (const position of blankLines) ranges.push(Decoration.line({ class: "live-gap" }).range(position));
     for (const [position, indent] of listIndent) {
       ranges.push(Decoration.line({
         class: "live-list-line",

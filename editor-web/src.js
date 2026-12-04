@@ -208,6 +208,24 @@ const bindings = [
     .map(([key, before, after]) => ({ key, run: (view) => wrap(view, before, after, key !== "Mod-k") })),
   { key: "Tab", run: (view) => moveTableCell(view, 1) || indentMore(view) },
   { key: "Shift-Tab", run: (view) => moveTableCell(view, -1) || indentLess(view) },
+  { key: "Backspace", run(view) {
+    const { doc, selection } = view.state;
+    if (mode !== "livePreview" || selection.ranges.length !== 1 || !selection.main.empty) return false;
+    const line = doc.lineAt(selection.main.head);
+    const marker = /^( {0,3}#{1,6})(?:[ \t]+|$)/.exec(line.text);
+    if (!marker || selection.main.head !== line.from + marker[0].length) return false;
+    let heading = false;
+    syntaxTree(view.state).iterate({ from: line.from, to: line.to, enter(node) {
+      if (/^ATXHeading[1-6]$/.test(node.name) && doc.lineAt(node.from).from === line.from) heading = true;
+    } });
+    if (!heading) return false;
+    view.dispatch({
+      changes: { from: line.from, to: selection.main.head },
+      selection: { anchor: line.from },
+      userEvent: "delete.backward"
+    });
+    return true;
+  } },
   { key: "Mod-d", run: copyLineDown },
   { key: "Mod-Shift-ArrowUp", run: moveLineUp },
   { key: "Mod-Shift-ArrowDown", run: moveLineDown },

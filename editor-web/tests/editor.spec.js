@@ -43,6 +43,15 @@ test("all three modes share the document and undo history", async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+test("Live Preview shows a code card and reveals its source on click without changing Markdown", async ({ page }) => {
+  const code = page.locator(".live-codecard");
+  await expect(code).toContainText("const note");
+  await expect(code).not.toContainText("```");
+  await code.locator("code").click();
+  await expect(page.locator(".cm-content")).toContainText("```javascript");
+  expect(await page.evaluate(() => window.messages.some(({ type }) => type === "change"))).toBe(false);
+});
+
 for (const colorScheme of ["light", "dark"]) {
   test(`renders the note in Live Preview and Reading (${colorScheme})`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme });
