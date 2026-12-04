@@ -88,20 +88,17 @@ struct Workspace: View {
                     detail(root)
                 }
                 .navigationTitle(root.lastPathComponent)
+                .navigationSubtitle(vault.selected.map { vault.relative($0) } ?? "")
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         EditorToolbar(actions: editorActions)
                             .disabled(vault.selected == nil || editorMode == .reading)
                     }
-                    ToolbarItemGroup {
-                        Button(action: vault.newNote) { Label("New Note", systemImage: "square.and.pencil") }
-                        Picker("Editor Mode", selection: $editorMode) {
-                            ForEach(EditorMode.allCases) { mode in Text(mode.title).tag(mode) }
-                        }
-                        .pickerStyle(.menu)
-                        .disabled(vault.selected == nil)
-                        Button { showTerminal.toggle() } label: {
-                            Label(showTerminal ? "Hide Terminal" : "Show Terminal", systemImage: "terminal")
+                    ToolbarItem {
+                        if let note = vault.selected {
+                            Menu { noteActions(note) } label: {
+                                Label("Note Actions", systemImage: "ellipsis.circle")
+                            }
                         }
                     }
                 }
@@ -178,6 +175,10 @@ struct Workspace: View {
                     Button("Clear Search", systemImage: "xmark.circle.fill") { vault.query = "" }
                         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                 }
+                Button("New Note", systemImage: "square.and.pencil", action: vault.newNote)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("New Note (⌘N)")
             }.padding(12)
             Divider()
             List(selection: Binding(get: { vault.selected }, set: vault.select)) {
@@ -229,18 +230,8 @@ struct Workspace: View {
         let folder = vault.selected?.deletingLastPathComponent() ?? vault.folder ?? root
         return VSplitView {
             Group {
-                if let note = vault.selected {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text(vault.relative(note)).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Menu { noteActions(note) } label: {
-                                Image(systemName: "ellipsis.circle").accessibilityLabel("Note Actions")
-                            }.menuStyle(.borderlessButton).fixedSize()
-                        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 9)
-                        Divider()
-                        MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
-                    }
+                if vault.selected != nil {
+                    MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
                 } else {
                     ContentUnavailableView("No Note Selected", systemImage: "note.text",
                                            description: Text("Choose a note or press ⌘N to start one."))
@@ -254,5 +245,52 @@ struct Workspace: View {
                 }.frame(minHeight: 105, idealHeight: 215)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
+    }
+
+    private var statusBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Toggle(isOn: $showTerminal) {
+                    Label("Terminal", systemImage: "terminal")
+                }
+                .toggleStyle(.button)
+                .labelStyle(.iconOnly)
+                .help(showTerminal ? "Hide Terminal" : "Show Terminal")
+
+                if vault.selected != nil {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
+                            Text("\(editorActions.words.formatted()) words")
+                            Text("\(editorActions.characters.formatted()) chars")
+                            if editorMode == .reading {
+                                let minutes = max(1, Int(ceil(Double(editorActions.words) / 220)))
+                                Text("\(minutes) min read")
+                            } else {
+                                Text("Ln \(editorActions.line), Col \(editorActions.column)")
+                            }
+                        }.fixedSize()
+                        Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Picker("Editor Mode", selection: $editorMode) {
+                    ForEach(EditorMode.allCases) { mode in Text(mode.title).tag(mode) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(vault.selected == nil)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+        }
+        .background(.bar)
     }
 }

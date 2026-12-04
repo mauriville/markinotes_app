@@ -3,6 +3,19 @@ import { fixture } from "../fixture.js";
 
 const pageURL = new URL("../../MarkiNotes/Resources/editor/index.html", import.meta.url).href;
 
+test("reports document counts and caret position to the native status bar", async ({ page }) => {
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.messages = [];
+    window.webkit = { messageHandlers: { editor: { postMessage: (message) => window.messages.push(message) } } };
+    window.loadNote({ token: "status-test", text: "One two\nThree", focus: true });
+  });
+  const status = () => page.evaluate(() => window.messages.findLast(({ type }) => type === "status"));
+  await expect.poll(status).toMatchObject({ token: "status-test", words: "3", characters: "13", line: "1", column: "8" });
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(status).toMatchObject({ words: "3", line: "2", column: "6" });
+});
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     window.messages = [];

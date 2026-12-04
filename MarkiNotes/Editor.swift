@@ -8,6 +8,10 @@ final class EditorActions {
     var inTable = false
     var canDeleteRow = false
     var canDeleteColumn = false
+    var words = 0
+    var characters = 0
+    var line = 1
+    var column = 1
     weak var coordinator: MarkdownEditor.Coordinator?
 
     func perform(_ action: String) { coordinator?.apply(action) }
@@ -130,6 +134,13 @@ struct MarkdownEditor: NSViewRepresentable {
                     editor.actions.inTable = payload["table"] == "yes"
                     editor.actions.canDeleteRow = payload["deleteRow"] == "yes"
                     editor.actions.canDeleteColumn = payload["deleteColumn"] == "yes"
+                }
+            case "status":
+                if let editor, payload["token"] == editor.token {
+                    editor.actions.words = Int(payload["words"] ?? "") ?? 0
+                    editor.actions.characters = Int(payload["characters"] ?? "") ?? 0
+                    editor.actions.line = Int(payload["line"] ?? "") ?? 1
+                    editor.actions.column = Int(payload["column"] ?? "") ?? 1
                 }
             case "link":
                 if let editor, let target = payload["url"], let note = editor.vault.follow(target),

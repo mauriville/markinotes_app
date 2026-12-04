@@ -138,6 +138,37 @@ function reportFormat(view) {
   post({ type: "format", token: noteToken, ...formatState(view.state, fencedBlock(view.state)) });
 }
 
+let statusTimer;
+let countedDocument;
+let words = 0;
+let characters = 0;
+const wordSegmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: "word" });
+const characterSegmenter = Intl.Segmenter && new Intl.Segmenter();
+function scheduleStatus(view) {
+  if (statusTimer !== undefined) return;
+  statusTimer = setTimeout(() => {
+    statusTimer = undefined;
+    if (noteToken === undefined) return;
+    const { doc, selection } = view.state;
+    if (doc !== countedDocument) {
+      const text = doc.toString();
+      if (wordSegmenter) {
+        words = 0;
+        characters = 0;
+        for (const segment of wordSegmenter.segment(text)) if (segment.isWordLike) words++;
+        for (const _ of characterSegmenter.segment(text)) characters++;
+      } else {
+        words = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+        characters = Array.from(text).length;
+      }
+      countedDocument = doc;
+    }
+    const line = doc.lineAt(selection.main.head);
+    post({ type: "status", token: noteToken, words: String(words), characters: String(characters),
+      line: String(line.number), column: String(selection.main.head - line.from + 1) });
+  }, 200);
+}
+
 let matches = [];
 let selectedCommand = 0;
 let slashSuppressed = false;
@@ -323,6 +354,7 @@ const extensions = [
     }
     if (update.docChanged || update.selectionSet) {
       reportFormat(update.view);
+      scheduleStatus(update.view);
       // Measuring coordinates must run after CodeMirror finishes the update.
       requestAnimationFrame(() => renderMenu(update.view));
     }
@@ -371,6 +403,7 @@ window.loadNote = ({ token, text, focus }) => {
   }
   else if (focus) view.focus();
   reportFormat(view);
+  scheduleStatus(view);
   loading = false;
 };
 
@@ -403,6 +436,7 @@ window.updateNote = ({ token, text, expected }) => {
   }
   if (!preview.hidden) renderReading();
   reportFormat(view);
+  scheduleStatus(view);
 };
 
 function renderReading() {

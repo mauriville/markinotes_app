@@ -31,7 +31,7 @@ final class Vault {
     var error: String?
     var conflict = false
     private var savedData = Data()
-    private var dirty = false
+    private(set) var dirty = false
     private var saveTask: Task<Void, Never>?
 
     init() {
