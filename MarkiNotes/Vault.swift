@@ -14,7 +14,7 @@ struct Note: Identifiable, Hashable {
 @MainActor @Observable
 final class Vault {
     private let files = FileManager.default
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private(set) var root: URL?
     private(set) var folders: [URL] = []
     private(set) var notes: [Note] = []
@@ -34,11 +34,43 @@ final class Vault {
     private(set) var dirty = false
     private var saveTask: Task<Void, Never>?
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         recents = (defaults.stringArray(forKey: "recentVaults") ?? []).map {
             URL(fileURLWithPath: $0, isDirectory: true)
         }
-        if let last = recents.first, files.fileExists(atPath: last.path) { open(last) }
+        // Older versions restored the first recent; an empty string records an explicit close.
+        let lastPath = defaults.string(forKey: "openVault") ?? recents.first?.path
+        if let lastPath, !lastPath.isEmpty, files.fileExists(atPath: lastPath) {
+            open(URL(fileURLWithPath: lastPath, isDirectory: true))
+        }
+    }
+
+    var availableRecents: [URL] {
+        recents.filter { url in
+            var directory: ObjCBool = false
+            return files.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
+        }
+    }
+
+    func clearRecents() {
+        recents = []
+        defaults.removeObject(forKey: "recentVaults")
+    }
+
+    func close() {
+        guard root != nil, flush() else { return }
+        saveTask?.cancel()
+        saveTask = nil
+        watcher = nil
+        root = nil
+        folder = nil
+        query = ""
+        notes = []
+        folders = []
+        pins = []
+        resetEditor()
+        defaults.set("", forKey: "openVault")
     }
 
     var visibleNotes: [Note] {
@@ -79,7 +111,9 @@ final class Vault {
         guard flush() else { return }
         perform {
             _ = try files.contentsOfDirectory(atPath: url.path)
-            root = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
+            let url = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
+            root = url
+            defaults.set(url.path, forKey: "openVault")
             folder = nil
             query = ""
             resetEditor()

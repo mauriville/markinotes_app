@@ -40,10 +40,15 @@ struct MarkiNotesApp: App {
                 Divider()
                 Button("Open Vault…") { vault.chooseVault(create: false) }.keyboardShortcut("o")
                 Button("Create Vault…") { vault.chooseVault(create: true) }
+                Button("Close Vault", action: vault.close)
+                    .keyboardShortcut("w", modifiers: [.command, .option])
+                    .disabled(vault.root == nil)
                 Menu("Recent Vaults") {
-                    ForEach(vault.recents, id: \.self) { url in
-                        Button(url.path) { vault.open(url) }
+                    ForEach(vault.availableRecents, id: \.self) { url in
+                        Button(url.lastPathComponent) { vault.open(url) }.help(url.path)
                     }
+                    if !vault.availableRecents.isEmpty { Divider() }
+                    Button("Clear Recents", action: vault.clearRecents)
                 }.disabled(vault.recents.isEmpty)
             }
             CommandMenu("Workspace") {
@@ -113,9 +118,22 @@ struct Workspace: View {
                             .buttonStyle(.borderedProminent)
                         Button("Create Vault…") { vault.chooseVault(create: true) }
                     }.padding(.top, 4)
+                    if !vault.availableRecents.isEmpty {
+                        VStack(spacing: 6) {
+                            Text("Recent Vaults").font(.caption).foregroundStyle(.secondary)
+                            ForEach(vault.availableRecents.prefix(4), id: \.self) { url in
+                                Button(url.lastPathComponent) { vault.open(url) }
+                                    .buttonStyle(.link)
+                                    .help(url.path)
+                            }
+                        }.padding(.top, 6)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .onChange(of: vault.root) { _, root in
+            if root == nil { showTerminal = false }
         }
         .onReceive(refreshTimer) { _ in if vault.needsPolling { vault.refresh() } }
         .alert("MarkiNotes", isPresented: Binding(get: { vault.error != nil }, set: { if !$0 { vault.error = nil } })) {
@@ -128,38 +146,45 @@ struct Workspace: View {
     }
 
     private func sidebar(_ root: URL) -> some View {
-        List(selection: Binding<URL?>(get: { vault.folder ?? root }, set: { value in
-            let next = value == root ? nil : value
-            if vault.flush() {
-                vault.folder = next
-                if let next, vault.selected?.deletingLastPathComponent() != next { vault.select(nil) }
-            }
-        })) {
-            Section {
-                Label("All Notes", systemImage: "tray.full").tag(root)
-                ForEach(vault.folders, id: \.self) { folder in
-                    let path = vault.relative(folder)
-                    Label(folder.lastPathComponent, systemImage: "folder")
-                        .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 13)
-                        .help(path)
-                        .tag(folder)
+        VStack(spacing: 0) {
+            List(selection: Binding<URL?>(get: { vault.folder ?? root }, set: { value in
+                let next = value == root ? nil : value
+                if vault.flush() {
+                    vault.folder = next
+                    if let next, vault.selected?.deletingLastPathComponent() != next { vault.select(nil) }
                 }
-            } header: { Text(root.lastPathComponent) }
-        }
-        .safeAreaInset(edge: .bottom) {
+            })) {
+                Section {
+                    Label("All Notes", systemImage: "tray.full").tag(root)
+                    ForEach(vault.folders, id: \.self) { folder in
+                        let path = vault.relative(folder)
+                        Label(folder.lastPathComponent, systemImage: "folder")
+                            .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 13)
+                            .help(path)
+                            .tag(folder)
+                    }
+                } header: { Text(root.lastPathComponent) }
+            }
+            .listStyle(.sidebar)
+            Divider()
             HStack {
                 Menu {
                     Button("Open Vault…") { vault.chooseVault(create: false) }
                     Button("Create Vault…") { vault.chooseVault(create: true) }
+                    Button("Close Vault", action: vault.close)
                     if !vault.recents.isEmpty { Divider() }
-                    ForEach(vault.recents, id: \.self) { recent in
+                    ForEach(vault.availableRecents, id: \.self) { recent in
                         Button(recent.lastPathComponent) { vault.open(recent) }
+                            .help(recent.path)
+                    }
+                    if !vault.recents.isEmpty {
+                        Button("Clear Recents", action: vault.clearRecents)
                     }
                 } label: { Label("Vaults", systemImage: "externaldrive") }
                 Spacer()
                 Button(action: vault.newFolder) { Image(systemName: "folder.badge.plus") }
                     .accessibilityLabel("New Folder")
-            }.padding(10)
+            }.padding(10).background(.bar)
         }
         .navigationSplitViewColumnWidth(min: 155, ideal: 195)
     }
