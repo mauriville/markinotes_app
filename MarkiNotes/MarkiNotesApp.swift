@@ -175,10 +175,6 @@ struct Workspace: View {
                     Button("Clear Search", systemImage: "xmark.circle.fill") { vault.query = "" }
                         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                 }
-                Button("New Note", systemImage: "square.and.pencil", action: vault.newNote)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("New Note (⌘N)")
             }.padding(12)
             Divider()
             List(selection: Binding(get: { vault.selected }, set: vault.select)) {
@@ -208,6 +204,12 @@ struct Workspace: View {
                 .keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
         }
         .navigationSplitViewColumnWidth(min: 185, ideal: 260)
+        .toolbar {
+            ToolbarItem {
+                Button("New Note", systemImage: "square.and.pencil", action: vault.newNote)
+                    .help("New Note (⌘N)")
+            }
+        }
     }
 
     @ViewBuilder
