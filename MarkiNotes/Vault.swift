@@ -7,6 +7,7 @@ struct Note: Identifiable, Hashable {
     let folder: URL
     let modified: Date
     let excerpt: String
+    let aliases: [String]
     var id: URL { url }
     var title: String { url.deletingPathExtension().lastPathComponent }
 }
@@ -18,6 +19,7 @@ final class Vault {
     private(set) var root: URL?
     private(set) var folders: [URL] = []
     private(set) var notes: [Note] = []
+    private var attachmentURLs: [URL] = []
     private(set) var recents: [URL] = []
     private(set) var selected: URL?
     private(set) var text = ""
@@ -67,6 +69,7 @@ final class Vault {
         folder = nil
         query = ""
         notes = []
+        attachmentURLs = []
         folders = []
         pins = []
         resetEditor()
@@ -135,6 +138,7 @@ final class Vault {
         let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
         var newFolders: [URL] = []
         var newNotes: [Note] = []
+        var newAttachments: [URL] = []
         for case let url as URL in enumerator {
             guard let values = try? url.resourceValues(forKeys: keys) else { continue }
             if values.isSymbolicLink == true {
@@ -146,15 +150,20 @@ final class Vault {
                 if let old = known[url], old.modified == date {
                     newNotes.append(old)
                 } else {
-                    let excerpt = (try? String(contentsOf: url, encoding: .utf8))?
+                    let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                    let excerpt = text
                         .split(whereSeparator: \.isNewline).prefix(3)
                         .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# \t")) }
-                        .joined(separator: " ") ?? ""
+                        .joined(separator: " ")
                     newNotes.append(Note(url: url, folder: url.deletingLastPathComponent(),
-                                         modified: date, excerpt: String(excerpt.prefix(100))))
+                                         modified: date, excerpt: String(excerpt.prefix(100)),
+                                         aliases: VaultLinks.aliases(in: text)))
                 }
+            } else if values.isRegularFile == true {
+                newAttachments.append(url)
             }
         }
+        attachmentURLs = newAttachments
         let sortedFolders = newFolders.sorted { relative($0).localizedStandardCompare(relative($1)) == .orderedAscending }
         let sortedNotes = newNotes.sorted { $0.url.path < $1.url.path }
         if folders != sortedFolders { folders = sortedFolders }
@@ -288,12 +297,12 @@ final class Vault {
     func isPinned(_ url: URL) -> Bool { pins.contains(relative(url)) }
 
     func imageSource(_ target: String) -> String? {
-        guard let root, let selected, let path = target.removingPercentEncoding,
-              !path.hasPrefix("/"), URLComponents(string: target)?.scheme == nil else { return nil }
-        let base = selected.deletingLastPathComponent()
-        let url = URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL.resolvingSymlinksInPath()
-        let vaultPath = root.resolvingSymlinksInPath().pathComponents
-        guard url.pathComponents.starts(with: vaultPath),
+        let wiki = target.hasPrefix("note:")
+        let address = wiki ? String(target.dropFirst(5)) : target
+        guard let root, let selected, let path = address.removingPercentEncoding,
+              URLComponents(string: address)?.scheme == nil,
+              let url = VaultLinks.resolve(path, root: root, folder: selected.deletingLastPathComponent(),
+                                           candidates: attachmentURLs, wiki: wiki),
               let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType,
               ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime),
               let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
@@ -308,9 +317,11 @@ final class Vault {
               base64.count < 20_000_000, let data = Data(base64Encoded: base64) else { return nil }
         do {
             let name = "Image-\(UUID().uuidString).\(ext)"
-            let destination = try attachmentFolder(root).appendingPathComponent(name)
+            let settings = VaultLinkSettings.read(from: root)
+            let destination = try attachmentFolder(root, note: selected, settings: settings).appendingPathComponent(name)
             try data.write(to: destination, options: .withoutOverwriting)
-            return attachmentPath(name, note: selected, root: root)
+            attachmentURLs.append(destination)
+            return attachmentPath(destination, note: selected, settings: settings)
         } catch {
             self.error = error.localizedDescription
             return nil
@@ -327,7 +338,8 @@ final class Vault {
             let resolved = source.resolvingSymlinksInPath()
             guard try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             else { throw CocoaError(.fileReadUnsupportedScheme) }
-            let folder = try attachmentFolder(root)
+            let settings = VaultLinkSettings.read(from: root)
+            let folder = try attachmentFolder(root, note: selected, settings: settings)
             var destination = folder.appendingPathComponent(source.lastPathComponent)
             if destination.path != resolved.path {
                 if files.fileExists(atPath: destination.path) {
@@ -336,7 +348,8 @@ final class Vault {
                 try files.copyItem(at: resolved, to: destination)
             }
             let mime = UTType(filenameExtension: source.pathExtension)?.preferredMIMEType ?? ""
-            return ["name": source.lastPathComponent, "path": attachmentPath(destination.lastPathComponent, note: selected, root: root),
+            if !attachmentURLs.contains(destination) { attachmentURLs.append(destination) }
+            return ["name": source.lastPathComponent, "path": attachmentPath(destination, note: selected, settings: settings),
                     "image": ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime)]
         } catch {
             self.error = error.localizedDescription
@@ -344,19 +357,38 @@ final class Vault {
         }
     }
 
-    private func attachmentFolder(_ root: URL) throws -> URL {
-        let folder = root.appendingPathComponent("attachments", isDirectory: true)
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        let physical = folder.resolvingSymlinksInPath()
-        guard physical.pathComponents.starts(with: root.resolvingSymlinksInPath().pathComponents)
+    private func attachmentFolder(_ root: URL, note: URL, settings: VaultLinkSettings) throws -> URL {
+        let preference = settings.attachmentFolderPath ?? "attachments"
+        let folder: URL
+        if preference == "." || preference.hasPrefix("./") {
+            folder = note.deletingLastPathComponent().appendingPathComponent(preference, isDirectory: true)
+        } else if preference == "/" || preference.isEmpty {
+            folder = root
+        } else {
+            folder = root.appendingPathComponent(preference, isDirectory: true)
+        }
+        guard VaultLinks.contains(folder, in: root)
         else { throw CocoaError(.fileWriteNoPermission) }
-        return physical
+        let destination = folder.standardizedFileURL
+        try files.createDirectory(at: destination, withIntermediateDirectories: true)
+        return destination
     }
 
-    private func attachmentPath(_ name: String, note: URL, root: URL) -> String {
-        let depth = note.deletingLastPathComponent().pathComponents.count - root.pathComponents.count
-        let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? name
-        return String(repeating: "../", count: max(0, depth)) + "attachments/\(encoded)"
+    private func attachmentPath(_ file: URL, note: URL, settings: VaultLinkSettings) -> String {
+        let wiki = settings.useMarkdownLinks == false && !file.lastPathComponent.contains(where: { "#|[]%".contains($0) || $0.isNewline })
+        let path: String
+        switch settings.newLinkFormat {
+        case "absolute": path = wiki ? relative(file) : "/" + relative(file)
+        case "shortest":
+            let unique = attachmentURLs.filter { $0.lastPathComponent.caseInsensitiveCompare(file.lastPathComponent) == .orderedSame }.count == 1
+            path = wiki ? (unique ? file.lastPathComponent : relative(file)) : "/" + relative(file)
+        default:
+            let local = VaultLinks.relativePath(to: file, from: note.deletingLastPathComponent())
+            path = wiki && !local.hasPrefix("../") ? "./" + local : local
+        }
+        if wiki { return "[[\(path)]]" }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "/-._~"))
+        return path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path
     }
 
     func follow(_ target: String) -> URL? {
@@ -365,30 +397,21 @@ final class Vault {
             if ["https", "http", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
             if scheme != "note" { return nil }
         }
-        if let root, let selected, !address.hasPrefix("/"), URLComponents(string: target)?.scheme == nil {
-            let local = URL(fileURLWithPath: address, relativeTo: selected.deletingLastPathComponent())
-                .standardizedFileURL.resolvingSymlinksInPath()
-            let attachments = root.appendingPathComponent("attachments").resolvingSymlinksInPath()
-            if local.pathComponents.starts(with: attachments.pathComponents),
-               attachments.pathComponents.starts(with: root.resolvingSymlinksInPath().pathComponents),
-               local.pathExtension.lowercased() != "md",
-               (try? local.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                NSWorkspace.shared.activateFileViewerSelecting([local])
-                return nil
-            }
-        }
-        let path = String(address.replacingOccurrences(of: "note:", with: "", options: .anchored)
-            .split(separator: "#", maxSplits: 1).first ?? "")
+        guard let root else { return nil }
+        let wiki = target.hasPrefix("note:")
+        let path = wiki
+            ? String(address.dropFirst(5).prefix(while: { $0 != "#" }))
+            : (String(target.prefix(while: { $0 != "#" })).removingPercentEncoding ?? "")
         guard !path.isEmpty else { return nil }
         let currentFolder = selected?.deletingLastPathComponent() ?? root
-        let name = path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
-        let destination = notes.first {
-            relative($0.url.deletingPathExtension()).caseInsensitiveCompare(name) == .orderedSame
-        } ?? notes.first {
-            $0.folder == currentFolder && $0.title.caseInsensitiveCompare(name) == .orderedSame
-        } ?? notes.first {
-            $0.title.caseInsensitiveCompare(name) == .orderedSame
+        if let attachment = VaultLinks.resolve(path, root: root, folder: currentFolder,
+                                               candidates: attachmentURLs, wiki: wiki) {
+            NSWorkspace.shared.activateFileViewerSelecting([attachment])
+            return nil
         }
+        let name = path.lowercased().hasSuffix(".md") ? path : path + ".md"
+        let destination = VaultLinks.resolve(name, root: root, folder: currentFolder,
+                                             candidates: notes.map(\.url), wiki: wiki, aliases: linkAliases)
         guard let destination else {
             error = "No note named “\(name)” was found in this vault."
             return nil
@@ -396,8 +419,23 @@ final class Vault {
         guard flush() else { return nil }
         folder = nil
         query = ""
-        select(destination.url)
-        return selected == destination.url ? destination.url : nil
+        select(destination)
+        return selected == destination ? destination : nil
+    }
+
+    private var linkAliases: [String: [URL]] {
+        Dictionary(grouping: notes.flatMap { note in
+            Set(note.aliases.map { "\($0.lowercased()).md" }).map { ($0, note.url) }
+        }, by: { $0.0 }).mapValues { $0.map(\.1) }
+    }
+
+    var noteLinkNames: [String] {
+        let paths = notes.map { relative($0.url.deletingPathExtension()) }
+        let index = linkAliases
+        let aliases = notes.flatMap(\.aliases).filter {
+            !$0.contains(where: { "#|[]/".contains($0) }) && index["\($0.lowercased()).md"]?.count == 1
+        }
+        return Array(Set(paths + aliases)).sorted()
     }
 
     func togglePin(_ url: URL) {

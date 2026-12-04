@@ -384,7 +384,8 @@ window.applyFormat = (token, action, attachment) => {
   if (token !== noteToken || editor.hidden) return;
   if (attachment) {
     const label = attachment.name.replace(/[\\[\]]/g, "\\$&");
-    const link = `${attachment.image ? "!" : ""}[${label}](${attachment.path})`;
+    const target = attachment.path.startsWith("[[") ? attachment.path : `[${label}](${attachment.path})`;
+    const link = `${attachment.image ? "!" : ""}${target}`;
     view.dispatch(view.state.replaceSelection(link));
   } else if (Object.hasOwn(inlineFormats, action)) {
     wrap(view, ...inlineFormats[action], true);
@@ -501,7 +502,8 @@ window.insertAttachment = (token, id, path) => {
   const range = attachments.get(id);
   attachments.delete(id);
   if (range && path) {
-    view.dispatch({ changes: { ...range, insert: `![Image](${path})` } });
+    const source = path.startsWith("[[") ? `!${path}` : `![Image](${path})`;
+    view.dispatch({ changes: { ...range, insert: source } });
     if (mode === "reading") renderReading();
   }
 };

@@ -74,7 +74,7 @@ renderer.inline.ruler.before("image", "wiki-image", (state, silent) => {
 renderer.renderer.rules.wiki_image = (tokens, index) => {
   const { path, width } = tokens[index].meta;
   const address = path.split("/").map(encodeURIComponent).join("/");
-  return `<img data-image-path="${renderer.utils.escapeHtml(address)}" alt="${renderer.utils.escapeHtml(path)}"` +
+  return `<img data-image-path="note:${renderer.utils.escapeHtml(address)}" alt="${renderer.utils.escapeHtml(path)}"` +
     `${width > 0 ? ` width="${width}"` : ""}>`;
 };
 renderer.core.ruler.push("source_lines", ({ tokens }) => {

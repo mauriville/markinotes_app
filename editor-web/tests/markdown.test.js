@@ -14,7 +14,7 @@ test("editor and renderer agree on wiki links, images, tags, comments, and math"
   for (const node of ["WikiLink", "WikiImage", "NoteTag", "NoteComment", "NoteMath"]) assert.match(tree, new RegExp(node));
   const html = renderMarkdown(source);
   assert.match(html, /href="note:Note%23Title">label/);
-  assert.match(html, /data-image-path="my%20photo\.png"[^>]*width="300"/);
+  assert.match(html, /data-image-path="note:my%20photo\.png"[^>]*width="300"/);
   assert.match(html, /class="note-tag">#tag\/sub/);
   assert.doesNotMatch(html, /hidden/);
   assert.match(html, /<math/);

@@ -103,7 +103,7 @@ struct MarkdownEditor: NSViewRepresentable {
                 pendingAnchor = nil
                 if anchor.note == editor.vault.selected { reveal(anchor.fragment) }
             }
-            let names = editor.vault.notes.map { editor.vault.relative($0.url.deletingPathExtension()) }
+            let names = editor.vault.noteLinkNames
             if lastNames != names {
                 lastNames = names
                 browser.callAsyncJavaScript("window.setNoteNames(names)", arguments: ["names": names],
