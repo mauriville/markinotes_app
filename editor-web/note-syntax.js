@@ -2,7 +2,7 @@ export const inlineMath = /^\$(?![\s$])((?:\\.|[^$\\\n])+?)\$(?![\d$])/;
 export const noteTag = /^#[\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*/u;
 export const noteComment = /^%%[\s\S]*?%%/;
 export const wikiLink = /^\[\[([^\]\n]+)\]\]/;
-export const imageEmbed = /^!\[\[([^|\]\n]+\.(?:png|jpe?g|webp|gif))(?:\|(\d{1,4}))?\]\]/i;
+export const imageEmbed = /^!\[\[([^|\]\n]+\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp|tiff?))(?:\|(\d{1,4}))?\]\]/i;
 export const footnoteRef = /^\[\^([\w-]+)\](?!:)/;
 
 const highlightDelimiter = { resolve: "Highlight", mark: "HighlightMark" };

@@ -117,6 +117,15 @@ a { color: var(--accent); }
 a[href^="note:"] { text-decoration-style: dotted; text-underline-offset: .18em; }
 :is(button, a, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 img { max-width: 100%; height: auto; }
+.attachment-unavailable {
+  display: inline-block;
+  padding: .25em .55em;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px dashed var(--rule);
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
 .mermaid-diagram { margin-block: .6em; padding: .7em; background: var(--panel); border-radius: 5px; }
 .mermaid-diagram img { display: block; margin-inline: auto; }
 .diagram-error { border-inline-start: 3px solid var(--accent); }

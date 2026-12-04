@@ -300,7 +300,7 @@ final class Vault {
 
     func isPinned(_ url: URL) -> Bool { pins.contains(relative(url)) }
 
-    func imageSource(_ target: String) -> String? {
+    func imageFile(_ target: String) -> (url: URL, mime: String)? {
         let wiki = target.hasPrefix("note:")
         let address = wiki ? String(target.dropFirst(5)) : target
         guard let root, let selected, let path = address.removingPercentEncoding,
@@ -308,11 +308,8 @@ final class Vault {
               let url = VaultLinks.resolve(path, root: root, folder: selected.deletingLastPathComponent(),
                                            candidates: attachmentURLs, wiki: wiki),
               let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType,
-              ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime),
-              let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              info.isRegularFile == true, let size = info.fileSize, size < 15_000_000,
-              let data = try? Data(contentsOf: url) else { return nil }
-        return "data:\(mime);base64,\(data.base64EncodedString())"
+              mime.hasPrefix("image/") else { return nil }
+        return (url, mime)
     }
 
     func saveAttachment(_ base64: String, mime: String, token: String) -> String? {

@@ -163,7 +163,7 @@ export function livePreview(render, loadImages) {
       enter(node) {
         const { name, from, to } = node;
         const key = `${name}:${from}:${to}`;
-        if (seen.has(key)) return false;
+        if (seen.has(key)) return;
         seen.add(key);
         const line = state.doc.lineAt(from);
         const selected = active(state, from, to);

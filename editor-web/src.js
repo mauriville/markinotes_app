@@ -35,6 +35,17 @@ function loadImages(element, editorView) {
     image.removeAttribute("src");
     const id = String(nextImageId++);
     image.dataset.imageId = id;
+    const missing = () => {
+      const placeholder = document.createElement("span");
+      placeholder.className = "attachment-unavailable";
+      const label = path.replace(/^note:/, "").split("/").at(-1);
+      let name = label;
+      try { name = decodeURIComponent(label); } catch { /* Keep the original name. */ }
+      placeholder.textContent = image.hasAttribute("src") ? `Cannot display: ${name}` : `Missing: ${name}`;
+      image.replaceWith(placeholder);
+      editorView?.requestMeasure();
+    };
+    image.addEventListener("error", missing, { once: true });
     if (editorView) image.addEventListener("load", () => editorView.requestMeasure(), { once: true });
     post({ type: "image", token: noteToken, url: path, id });
   }
@@ -494,7 +505,10 @@ window.setMode = (next) => {
 };
 window.resolveImage = (token, id, source) => {
   if (token === noteToken && /^\d+$/.test(id)) {
-    document.querySelector(`img[data-image-id="${id}"]`)?.setAttribute("src", source);
+    const image = document.querySelector(`img[data-image-id="${id}"]`);
+    if (!image) return;
+    if (source) image.setAttribute("src", source);
+    else image.dispatchEvent(new Event("error"));
   }
 };
 window.insertAttachment = (token, id, path) => {

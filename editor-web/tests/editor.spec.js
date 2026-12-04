@@ -3,6 +3,19 @@ import { fixture } from "../fixture.js";
 
 const pageURL = new URL("../../MarkiNotes/Resources/editor/index.html", import.meta.url).href;
 
+test("shows missing local attachments in Live Preview and Reading", async ({ page }) => {
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.webkit = { messageHandlers: { editor: { postMessage(message) {
+      if (message.type === "image") queueMicrotask(() => window.resolveImage(message.token, message.id, null));
+    } } } };
+    window.loadNote({ token: "missing-image", text: "# Draft\n\n![[missing diagram.svg]]", focus: false });
+  });
+  await expect(page.locator("#editor .attachment-unavailable")).toHaveText("Missing: missing diagram.svg");
+  await page.evaluate(() => window.setMode("reading"));
+  await expect(page.locator("#preview .attachment-unavailable")).toHaveText("Missing: missing diagram.svg");
+});
+
 test("reports document counts and caret position to the native status bar", async ({ page }) => {
   await page.goto(pageURL);
   await page.evaluate(() => {

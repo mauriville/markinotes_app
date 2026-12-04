@@ -27,6 +27,7 @@ struct MarkdownEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(context.coordinator.files, forURLScheme: VaultFileScheme.name)
         configuration.userContentController.add(context.coordinator, name: "editor")
         let browser = WKWebView(frame: .zero, configuration: configuration)
         browser.navigationDelegate = context.coordinator
@@ -47,10 +48,13 @@ struct MarkdownEditor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ browser: WKWebView, coordinator: Coordinator) {
+        coordinator.files.reset()
         browser.configuration.userContentController.removeScriptMessageHandler(forName: "editor")
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        let files = VaultFileScheme()
+        private var fileVault: URL?
         weak var browser: WKWebView?
         var page: URL?
         var editor: MarkdownEditor?
@@ -76,6 +80,10 @@ struct MarkdownEditor: NSViewRepresentable {
 
         func sync() {
             guard ready, let browser, let editor else { return }
+            if fileVault != editor.vault.root {
+                files.reset()
+                fileVault = editor.vault.root
+            }
             if lastToken != editor.token {
                 let sameNote = lastNote == editor.vault.selected ||
                     (lastNote != nil && lastNote == editor.vault.externalPreviousURL)
@@ -157,9 +165,12 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
             case "image":
                 if let editor, let target = payload["url"], let id = payload["id"],
-                   payload["token"] == editor.token, let source = editor.vault.imageSource(target) {
+                   payload["token"] == editor.token, let root = editor.vault.root {
+                    let source = editor.vault.imageFile(target).flatMap {
+                        files.register(file: $0.url, root: root, mime: $0.mime)?.absoluteString
+                    }
                     browser?.callAsyncJavaScript("window.resolveImage(token, id, source)",
-                        arguments: ["token": editor.token, "id": id, "source": source],
+                        arguments: ["token": editor.token, "id": id, "source": source as Any? ?? NSNull()],
                         in: nil, in: .page, completionHandler: nil)
                 }
             case "paste-image":
