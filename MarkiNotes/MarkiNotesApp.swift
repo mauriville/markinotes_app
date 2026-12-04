@@ -196,50 +196,64 @@ struct Workspace: View {
     }
 
     private var noteList: some View {
-        VStack(spacing: 0) {
-            Group {
-                if #available(macOS 26.0, *) {
-                    GlassEffectContainer(spacing: 6) {
-                        HStack(spacing: 8) {
-                            noteSearch.glassEffect(.regular, in: .capsule)
-                            newNoteButton.buttonStyle(.glass)
-                        }
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        noteSearch.background(.quaternary, in: Capsule())
-                        newNoteButton.buttonStyle(.bordered)
-                    }
-                }
+        GeometryReader { geometry in
+            let topInset = geometry.safeAreaInsets.top
+            // When the sidebar is hidden, leave the title bar to the window controls.
+            let canUseTitleBar = topInset > 0 && geometry.frame(in: .global).minX >= 90
+            VStack(spacing: 0) {
+                noteListHeader
+                    .padding(.horizontal, 12)
+                    .frame(height: canUseTitleBar ? max(46, topInset) : 60)
+                notesRows
             }
-            .padding(12)
-            List(selection: Binding(get: { vault.selected }, set: vault.select)) {
-                ForEach(vault.visibleNotes) { note in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Text(note.title).fontWeight(.semibold).lineLimit(1)
-                            if vault.isPinned(note.url) { Image(systemName: "pin.fill").imageScale(.small) }
-                        }
-                        Text(note.excerpt.isEmpty ? "Empty note" : note.excerpt)
-                            .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                        Text(note.modified, style: .date).font(.caption).foregroundStyle(.secondary)
-                    }.padding(.vertical, 5)
-                        .tag(note.id)
-                        .contextMenu { noteActions(note.url) }
-                }
-            }
-            .overlay {
-                if vault.visibleNotes.isEmpty {
-                    Text(vault.query.isEmpty ? "No notes here yet" : "No matching notes")
-                        .foregroundStyle(.secondary).allowsHitTesting(false)
-                }
-            }
+            .ignoresSafeArea(.container, edges: canUseTitleBar ? .top : [])
         }
         .background {
             Button("Search Notes") { searchFocused = true }
                 .keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
         }
         .navigationSplitViewColumnWidth(min: 185, ideal: 260)
+    }
+
+    @ViewBuilder
+    private var noteListHeader: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 8) {
+                    noteSearch.glassEffect(.regular, in: .capsule)
+                    newNoteButton.buttonStyle(.glass)
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                noteSearch.background(.quaternary, in: Capsule())
+                newNoteButton.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var notesRows: some View {
+        List(selection: Binding(get: { vault.selected }, set: vault.select)) {
+            ForEach(vault.visibleNotes) { note in
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(note.title).fontWeight(.semibold).lineLimit(1)
+                        if vault.isPinned(note.url) { Image(systemName: "pin.fill").imageScale(.small) }
+                    }
+                    Text(note.excerpt.isEmpty ? "Empty note" : note.excerpt)
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(note.modified, style: .date).font(.caption).foregroundStyle(.secondary)
+                }.padding(.vertical, 5)
+                    .tag(note.id)
+                    .contextMenu { noteActions(note.url) }
+            }
+        }
+        .overlay {
+            if vault.visibleNotes.isEmpty {
+                Text(vault.query.isEmpty ? "No notes here yet" : "No matching notes")
+                    .foregroundStyle(.secondary).allowsHitTesting(false)
+            }
+        }
     }
 
     private var noteSearch: some View {
