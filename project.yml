@@ -1,0 +1,28 @@
+name: MarkiNotes
+options:
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    revision: 73aeaec573503a3d81b56565dfc93b52cb68fa17
+targets:
+  MarkiNotes:
+    type: application
+    platform: macOS
+    sources:
+      - path: MarkiNotes
+        excludes: [Resources]
+      - path: MarkiNotes/Resources/editor
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: SwiftTerm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.markinotes.mac
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: 6.0
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_IDENTITY: "-"

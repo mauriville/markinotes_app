@@ -1,0 +1,440 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Note: Identifiable, Hashable {
+    let url: URL
+    let folder: URL
+    let modified: Date
+    let excerpt: String
+    var id: URL { url }
+    var title: String { url.deletingPathExtension().lastPathComponent }
+}
+
+@MainActor @Observable
+final class Vault {
+    private let files = FileManager.default
+    private let defaults = UserDefaults.standard
+    private(set) var root: URL?
+    private(set) var folders: [URL] = []
+    private(set) var notes: [Note] = []
+    private(set) var recents: [URL] = []
+    private(set) var selected: URL?
+    private(set) var text = ""
+    private(set) var editorToken = UUID().uuidString
+    private(set) var externalBase: String?
+    private var watcher: VaultWatcher?
+    var needsPolling: Bool { root != nil && watcher == nil }
+    private(set) var pins: Set<String> = []
+    var folder: URL?
+    var query = ""
+    var error: String?
+    var conflict = false
+    private var savedData = Data()
+    private var dirty = false
+    private var saveTask: Task<Void, Never>?
+
+    init() {
+        recents = (defaults.stringArray(forKey: "recentVaults") ?? []).map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        if let last = recents.first, files.fileExists(atPath: last.path) { open(last) }
+    }
+
+    var visibleNotes: [Note] {
+        notes.filter { note in
+            guard folder == nil || note.folder == folder else { return false }
+            guard !query.isEmpty else { return true }
+            return note.title.localizedCaseInsensitiveContains(query)
+                || (note.url == selected ? text : (try? String(contentsOf: note.url, encoding: .utf8)) ?? "")
+                    .localizedCaseInsensitiveContains(query)
+        }.sorted {
+            if isPinned($0.url) != isPinned($1.url) { return isPinned($0.url) }
+            if $0.modified != $1.modified { return $0.modified > $1.modified }
+            return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+    }
+
+    func chooseVault(create: Bool) {
+        if create {
+            let panel = NSSavePanel()
+            panel.title = "Create Vault"
+            panel.nameFieldStringValue = "My Vault"
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            perform {
+                try files.createDirectory(at: url, withIntermediateDirectories: false)
+                open(url)
+            }
+        } else {
+            let panel = NSOpenPanel()
+            panel.title = "Open Vault"
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            open(url)
+        }
+    }
+
+    func open(_ url: URL) {
+        guard flush() else { return }
+        perform {
+            _ = try files.contentsOfDirectory(atPath: url.path)
+            root = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
+            folder = nil
+            query = ""
+            resetEditor()
+            recents.removeAll { $0.path == url.path }
+            recents.insert(url, at: 0)
+            recents = Array(recents.prefix(10))
+            defaults.set(recents.map(\.path), forKey: "recentVaults")
+            pins = Set(defaults.stringArray(forKey: pinKey) ?? [])
+            watcher = VaultWatcher(root: url) { [weak self] in self?.refresh() }
+            refresh()
+        }
+    }
+
+    func refresh() {
+        guard let root else { return }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let enumerator = files.enumerator(at: root, includingPropertiesForKeys: Array(keys),
+                                               options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return }
+        let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
+        var newFolders: [URL] = []
+        var newNotes: [Note] = []
+        for case let url as URL in enumerator {
+            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            if values.isSymbolicLink == true {
+                enumerator.skipDescendants()
+            } else if values.isDirectory == true {
+                newFolders.append(url)
+            } else if values.isRegularFile == true && url.pathExtension.lowercased() == "md" {
+                let date = values.contentModificationDate ?? .distantPast
+                if let old = known[url], old.modified == date {
+                    newNotes.append(old)
+                } else {
+                    let excerpt = (try? String(contentsOf: url, encoding: .utf8))?
+                        .split(whereSeparator: \.isNewline).prefix(3)
+                        .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# \t")) }
+                        .joined(separator: " ") ?? ""
+                    newNotes.append(Note(url: url, folder: url.deletingLastPathComponent(),
+                                         modified: date, excerpt: String(excerpt.prefix(100))))
+                }
+            }
+        }
+        let sortedFolders = newFolders.sorted { relative($0).localizedStandardCompare(relative($1)) == .orderedAscending }
+        let sortedNotes = newNotes.sorted { $0.url.path < $1.url.path }
+        if folders != sortedFolders { folders = sortedFolders }
+        if notes != sortedNotes { notes = sortedNotes }
+        if let folder, !folders.contains(folder) { self.folder = nil }
+        guard let selected else { return }
+        if let data = try? Data(contentsOf: selected) {
+            guard data != savedData else { return }
+            if dirty { conflict = true }
+            else if let current = String(data: data, encoding: .utf8) {
+                let previous = text
+                load(selected, data: data, text: current)
+                externalBase = previous
+            }
+        } else if !files.fileExists(atPath: selected.path) {
+            if dirty { conflict = true } else { resetEditor() }
+        }
+    }
+
+    func select(_ url: URL?) {
+        guard url != selected, flush() else { return }
+        guard let url else { resetEditor(); return }
+        perform {
+            let data = try Data(contentsOf: url)
+            guard let content = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+            load(url, data: data, text: content)
+        }
+    }
+
+    func edit(_ content: String, token: String) {
+        guard selected != nil, token == editorToken else { return }
+        text = content
+        dirty = true
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+            _ = self?.flush()
+        }
+    }
+
+    func recoverPendingEdit(_ content: String, token: String) {
+        guard selected != nil, token == editorToken else { return }
+        text = content
+        dirty = true
+        conflict = true
+    }
+
+    @discardableResult
+    func flush() -> Bool {
+        guard dirty, let selected else { return true }
+        if conflict { return false }
+        if (try? Data(contentsOf: selected)) != savedData {
+            conflict = true
+            return false
+        }
+        do {
+            let data = Data(text.utf8)
+            try data.write(to: selected, options: .atomic)
+            savedData = data
+            dirty = false
+            refresh()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    func resolveConflict(keepEdits: Bool) {
+        guard let selected else { return }
+        perform {
+            if keepEdits {
+                let copy = uniqueNote(in: selected.deletingLastPathComponent(), title: "\(selected.deletingPathExtension().lastPathComponent) (Recovered)")
+                let data = Data(text.utf8)
+                try data.write(to: copy, options: .withoutOverwriting)
+                load(copy, data: data, text: text)
+            } else {
+                resetEditor()
+                select(selected)
+            }
+            refresh()
+        }
+    }
+
+    func newNote() {
+        guard let destination = folder ?? root, flush() else { return }
+        perform {
+            let url = uniqueNote(in: destination, title: "Untitled")
+            try Data().write(to: url, options: .withoutOverwriting)
+            query = ""
+            refresh()
+            select(url)
+        }
+    }
+
+    func newFolder() {
+        guard let destination = folder ?? root, let name = prompt("New Folder", defaultValue: "Untitled Folder") else { return }
+        perform {
+            let url = destination.appendingPathComponent(name, isDirectory: true)
+            try files.createDirectory(at: url, withIntermediateDirectories: false)
+            refresh()
+            folder = url
+        }
+    }
+
+    func rename(_ url: URL) {
+        guard let name = prompt("Rename Note", defaultValue: url.deletingPathExtension().lastPathComponent) else { return }
+        let filename = name.lowercased().hasSuffix(".md") ? name : "\(name).md"
+        relocate(url, to: url.deletingLastPathComponent().appendingPathComponent(filename))
+    }
+
+    func move(_ url: URL, into destination: URL) {
+        relocate(url, to: destination.appendingPathComponent(url.lastPathComponent))
+    }
+
+    func trash(_ url: URL) {
+        guard flush() else { return }
+        perform {
+            try files.trashItem(at: url, resultingItemURL: nil)
+            if isPinned(url) { togglePin(url) }
+            if selected == url { resetEditor() }
+            refresh()
+        }
+    }
+
+    func relative(_ url: URL) -> String {
+        guard let root else { return url.lastPathComponent }
+        return url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+    }
+
+    func isPinned(_ url: URL) -> Bool { pins.contains(relative(url)) }
+
+    func imageSource(_ target: String) -> String? {
+        guard let root, let selected, let path = target.removingPercentEncoding,
+              !path.hasPrefix("/"), URLComponents(string: target)?.scheme == nil else { return nil }
+        let base = selected.deletingLastPathComponent()
+        let url = URL(fileURLWithPath: path, relativeTo: base).standardizedFileURL.resolvingSymlinksInPath()
+        let vaultPath = root.resolvingSymlinksInPath().pathComponents
+        guard url.pathComponents.starts(with: vaultPath),
+              let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType,
+              ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime),
+              let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              info.isRegularFile == true, let size = info.fileSize, size < 15_000_000,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return "data:\(mime);base64,\(data.base64EncodedString())"
+    }
+
+    func saveAttachment(_ base64: String, mime: String, token: String) -> String? {
+        let extensions = ["image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"]
+        guard token == editorToken, let selected, let root, let ext = extensions[mime],
+              base64.count < 20_000_000, let data = Data(base64Encoded: base64) else { return nil }
+        do {
+            let name = "Image-\(UUID().uuidString).\(ext)"
+            let destination = try attachmentFolder(root).appendingPathComponent(name)
+            try data.write(to: destination, options: .withoutOverwriting)
+            return attachmentPath(name, note: selected, root: root)
+        } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
+    }
+
+    func chooseAttachment() -> [String: Any]? {
+        guard let selected, let root else { return nil }
+        let token = editorToken
+        let panel = NSOpenPanel()
+        panel.title = "Attach File"
+        guard panel.runModal() == .OK, let source = panel.url, token == editorToken else { return nil }
+        do {
+            let resolved = source.resolvingSymlinksInPath()
+            guard try resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+            else { throw CocoaError(.fileReadUnsupportedScheme) }
+            let folder = try attachmentFolder(root)
+            var destination = folder.appendingPathComponent(source.lastPathComponent)
+            if destination.path != resolved.path {
+                if files.fileExists(atPath: destination.path) {
+                    destination = folder.appendingPathComponent("\(UUID().uuidString)-\(source.lastPathComponent)")
+                }
+                try files.copyItem(at: resolved, to: destination)
+            }
+            let mime = UTType(filenameExtension: source.pathExtension)?.preferredMIMEType ?? ""
+            return ["name": source.lastPathComponent, "path": attachmentPath(destination.lastPathComponent, note: selected, root: root),
+                    "image": ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime)]
+        } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func attachmentFolder(_ root: URL) throws -> URL {
+        let folder = root.appendingPathComponent("attachments", isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let physical = folder.resolvingSymlinksInPath()
+        guard physical.pathComponents.starts(with: root.resolvingSymlinksInPath().pathComponents)
+        else { throw CocoaError(.fileWriteNoPermission) }
+        return physical
+    }
+
+    private func attachmentPath(_ name: String, note: URL, root: URL) -> String {
+        let depth = note.deletingLastPathComponent().pathComponents.count - root.pathComponents.count
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? name
+        return String(repeating: "../", count: max(0, depth)) + "attachments/\(encoded)"
+    }
+
+    func follow(_ target: String) {
+        let address = target.removingPercentEncoding ?? target
+        if let url = URL(string: target), let scheme = url.scheme?.lowercased() {
+            if ["https", "http", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
+            if scheme != "note" { return }
+        }
+        if let root, let selected, !address.hasPrefix("/"), URLComponents(string: target)?.scheme == nil {
+            let local = URL(fileURLWithPath: address, relativeTo: selected.deletingLastPathComponent())
+                .standardizedFileURL.resolvingSymlinksInPath()
+            let attachments = root.appendingPathComponent("attachments").resolvingSymlinksInPath()
+            if local.pathComponents.starts(with: attachments.pathComponents),
+               attachments.pathComponents.starts(with: root.resolvingSymlinksInPath().pathComponents),
+               local.pathExtension.lowercased() != "md",
+               (try? local.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                NSWorkspace.shared.activateFileViewerSelecting([local])
+                return
+            }
+        }
+        let path = String(address.replacingOccurrences(of: "note:", with: "", options: .anchored)
+            .split(separator: "#", maxSplits: 1).first ?? "")
+        guard !path.isEmpty else { return }
+        let currentFolder = selected?.deletingLastPathComponent() ?? root
+        let name = path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
+        let destination = notes.first {
+            relative($0.url.deletingPathExtension()).caseInsensitiveCompare(name) == .orderedSame
+        } ?? notes.first {
+            $0.folder == currentFolder && $0.title.caseInsensitiveCompare(name) == .orderedSame
+        } ?? notes.first {
+            $0.title.caseInsensitiveCompare(name) == .orderedSame
+        }
+        guard let destination else {
+            error = "No note named “\(name)” was found in this vault."
+            return
+        }
+        guard flush() else { return }
+        folder = nil
+        query = ""
+        select(destination.url)
+    }
+
+    func togglePin(_ url: URL) {
+        let path = relative(url)
+        if pins.remove(path) == nil { pins.insert(path) }
+        defaults.set(pins.sorted(), forKey: pinKey)
+    }
+
+    private var pinKey: String { "pins:\(root?.path ?? "")" }
+
+    private func relocate(_ url: URL, to destination: URL) {
+        guard url != destination, flush() else { return }
+        perform {
+            try files.moveItem(at: url, to: destination)
+            if isPinned(url) { togglePin(url); togglePin(destination) }
+            if selected == url {
+                selected = destination
+                folder = nil
+            }
+            refresh()
+        }
+    }
+
+    private func uniqueNote(in folder: URL, title: String) -> URL {
+        var url = folder.appendingPathComponent("\(title).md")
+        var suffix = 2
+        while files.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent("\(title) \(suffix).md")
+            suffix += 1
+        }
+        return url
+    }
+
+    private func prompt(_ title: String, defaultValue: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: defaultValue)
+        field.frame.size = NSSize(width: 280, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":") else {
+            error = "Enter a name that doesn't start with a dot or contain a slash or colon."
+            return nil
+        }
+        return name
+    }
+
+    private func load(_ url: URL, data: Data, text: String) {
+        selected = url
+        savedData = data
+        self.text = text
+        dirty = false
+        conflict = false
+        externalBase = nil
+        editorToken = UUID().uuidString
+    }
+
+    private func resetEditor() {
+        selected = nil
+        text = ""
+        savedData = Data()
+        dirty = false
+        conflict = false
+        externalBase = nil
+        editorToken = UUID().uuidString
+    }
+
+    private func perform(_ work: () throws -> Void) {
+        do { try work() } catch { self.error = error.localizedDescription }
+    }
+}
