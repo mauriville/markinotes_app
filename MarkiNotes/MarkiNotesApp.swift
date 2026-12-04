@@ -93,7 +93,6 @@ struct Workspace: View {
                     detail(root)
                 }
                 .navigationTitle(root.lastPathComponent)
-                .navigationSubtitle(vault.selected.map { vault.relative($0) } ?? "")
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         EditorToolbar(actions: editorActions)
@@ -191,17 +190,22 @@ struct Workspace: View {
 
     private var noteList: some View {
         VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search notes", text: $vault.query)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                if !vault.query.isEmpty {
-                    Button("Clear Search", systemImage: "xmark.circle.fill") { vault.query = "" }
-                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+            Group {
+                if #available(macOS 26.0, *) {
+                    GlassEffectContainer(spacing: 6) {
+                        HStack(spacing: 8) {
+                            noteSearch.glassEffect(.regular, in: .capsule)
+                            newNoteButton.buttonStyle(.glass)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        noteSearch.background(.quaternary, in: Capsule())
+                        newNoteButton.buttonStyle(.bordered)
+                    }
                 }
-            }.padding(12)
-            Divider()
+            }
+            .padding(12)
             List(selection: Binding(get: { vault.selected }, set: vault.select)) {
                 ForEach(vault.visibleNotes) { note in
                     VStack(alignment: .leading, spacing: 5) {
@@ -229,12 +233,34 @@ struct Workspace: View {
                 .keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
         }
         .navigationSplitViewColumnWidth(min: 185, ideal: 260)
-        .toolbar {
-            ToolbarItem {
-                Button("New Note", systemImage: "square.and.pencil", action: vault.newNote)
-                    .help("New Note (⌘N)")
+    }
+
+    private var noteSearch: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search notes", text: $vault.query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+            if !vault.query.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { vault.query = "" }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
             }
         }
+        .padding(.horizontal, 11)
+        .frame(height: 36)
+    }
+
+    private var newNoteButton: some View {
+        Button(action: vault.newNote) {
+            Label("New Note", systemImage: "square.and.pencil")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 22, height: 24)
+        }
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .fixedSize()
+        .help("New Note (⌘N)")
     }
 
     @ViewBuilder
@@ -286,21 +312,24 @@ struct Workspace: View {
                 .labelStyle(.iconOnly)
                 .help(showTerminal ? "Hide Terminal" : "Show Terminal")
 
-                if vault.selected != nil {
+                if let note = vault.selected {
+                    Divider().frame(height: 14)
+                    notePath(note)
+                        .layoutPriority(1)
+                    Divider().frame(height: 14)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) {
                             Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
                             Text("\(editorActions.words.formatted()) words")
                             Text("\(editorActions.characters.formatted()) chars")
-                            if editorMode == .reading {
-                                let minutes = max(1, Int(ceil(Double(editorActions.words) / 220)))
-                                Text("\(minutes) min read")
-                            } else {
-                                Text("Ln \(editorActions.line), Col \(editorActions.column)")
-                            }
+                            editorPosition
+                        }.fixedSize()
+                        HStack(spacing: 6) {
+                            Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
+                            editorPosition
                         }.fixedSize()
                         Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
-                            .lineLimit(1)
+                            .fixedSize()
                     }
                 }
                 Spacer(minLength: 0)
@@ -319,5 +348,35 @@ struct Workspace: View {
             .padding(.vertical, 5)
         }
         .background(.bar)
+    }
+
+    private func notePath(_ note: URL) -> some View {
+        Menu {
+            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([note]) }
+            Button("Copy Path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(note.path, forType: .string)
+            }
+        } label: {
+            Label {
+                Text(vault.relative(note))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } icon: {
+                Image(systemName: "doc.text")
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(minWidth: 48, idealWidth: 150, maxWidth: 200)
+        .help(note.path)
+    }
+
+    private var editorPosition: Text {
+        if editorMode == .reading {
+            let minutes = max(1, Int(ceil(Double(editorActions.words) / 220)))
+            return Text("\(minutes) min read")
+        }
+        return Text("Ln \(editorActions.line), Col \(editorActions.column)")
     }
 }
