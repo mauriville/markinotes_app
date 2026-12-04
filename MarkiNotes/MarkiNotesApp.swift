@@ -1,18 +1,34 @@
 import SwiftUI
 import Combine
 
+enum EditorMode: String, CaseIterable, Identifiable {
+    case source, livePreview, reading
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .source: "Source"
+        case .livePreview: "Live Preview"
+        case .reading: "Reading"
+        }
+    }
+}
+
 @main
 struct MarkiNotesApp: App {
     @State private var vault = Vault()
     @State private var showTerminal = false
-    @State private var showPreview = false
+    @AppStorage("editorMode") private var editorMode = EditorMode.livePreview
+    @AppStorage("lastEditingMode") private var lastEditingMode = EditorMode.livePreview
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
         Window("MarkiNotes", id: "main") {
-            Workspace(vault: vault, showTerminal: $showTerminal, showPreview: $showPreview)
+            Workspace(vault: vault, showTerminal: $showTerminal, editorMode: $editorMode)
                 .frame(minWidth: 740, minHeight: 460)
                 .onAppear { appDelegate.vault = vault }
+                .onChange(of: editorMode) { _, mode in
+                    if mode != .reading { lastEditingMode = mode }
+                }
         }
         .defaultSize(width: 1100, height: 720)
         .commands {
@@ -31,8 +47,10 @@ struct MarkiNotesApp: App {
                 }.disabled(vault.recents.isEmpty)
             }
             CommandMenu("Workspace") {
-                Button(showPreview ? "Edit Markdown" : "Preview Markdown") { showPreview.toggle() }
-                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                Button(editorMode == .reading ? "Edit Markdown" : "Read Markdown") {
+                    editorMode = editorMode == .reading ? lastEditingMode : .reading
+                }
+                    .keyboardShortcut("e", modifiers: .command)
                     .disabled(vault.selected == nil)
                 Button(showTerminal ? "Hide Terminal" : "Show Terminal") { showTerminal.toggle() }
                     .keyboardShortcut("`")
@@ -54,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct Workspace: View {
     @Bindable var vault: Vault
     @Binding var showTerminal: Bool
-    @Binding var showPreview: Bool
+    @Binding var editorMode: EditorMode
     @FocusState private var searchFocused: Bool
     @State private var editorActions = EditorActions()
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
@@ -73,14 +91,15 @@ struct Workspace: View {
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         EditorToolbar(actions: editorActions)
-                            .disabled(vault.selected == nil || showPreview)
+                            .disabled(vault.selected == nil || editorMode == .reading)
                     }
                     ToolbarItemGroup {
                         Button(action: vault.newNote) { Label("New Note", systemImage: "square.and.pencil") }
-                        Button { showPreview.toggle() } label: {
-                            Label(showPreview ? "Edit Markdown" : "Preview Markdown",
-                                  systemImage: showPreview ? "pencil" : "eye")
-                        }.disabled(vault.selected == nil)
+                        Picker("Editor Mode", selection: $editorMode) {
+                            ForEach(EditorMode.allCases) { mode in Text(mode.title).tag(mode) }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(vault.selected == nil)
                         Button { showTerminal.toggle() } label: {
                             Label(showTerminal ? "Hide Terminal" : "Show Terminal", systemImage: "terminal")
                         }
@@ -220,7 +239,7 @@ struct Workspace: View {
                             }.menuStyle(.borderlessButton).fixedSize()
                         }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 9)
                         Divider()
-                        MarkdownEditor(vault: vault, token: vault.editorToken, preview: showPreview, actions: editorActions)
+                        MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
                     }
                 } else {
                     ContentUnavailableView("No Note Selected", systemImage: "note.text",

@@ -16,7 +16,7 @@ final class EditorActions {
 struct MarkdownEditor: NSViewRepresentable {
     let vault: Vault
     let token: String
-    let preview: Bool
+    let mode: EditorMode
     let actions: EditorActions
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -28,6 +28,7 @@ struct MarkdownEditor: NSViewRepresentable {
         browser.navigationDelegate = context.coordinator
         context.coordinator.browser = browser
         if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "editor") {
+            context.coordinator.page = page.standardizedFileURL
             browser.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         } else {
             vault.error = "The Markdown editor is missing. Rebuild the app with make build."
@@ -47,16 +48,18 @@ struct MarkdownEditor: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         weak var browser: WKWebView?
+        var page: URL?
         var editor: MarkdownEditor?
         private var ready = false
         private var lastToken: String?
         private var lastNote: URL?
         private var lastEditorText: String?
-        private var lastPreview: Bool?
+        private var lastMode: EditorMode?
         private var lastNames: [String]?
+        private var pendingAnchor: (note: URL, fragment: String)?
 
         func apply(_ action: String) {
-            guard ready, let browser, let editor, editor.token == lastToken, !editor.preview else { return }
+            guard ready, let browser, let editor, editor.token == lastToken, editor.mode != .reading else { return }
             var arguments: [String: Any] = ["token": editor.token, "action": action, "attachment": NSNull()]
             if action == "attach" {
                 guard let attachment = editor.vault.chooseAttachment() else { return }
@@ -72,7 +75,7 @@ struct MarkdownEditor: NSViewRepresentable {
             if lastToken != editor.token {
                 let externalBase = lastNote == editor.vault.selected ? editor.vault.externalBase : nil
                 lastToken = editor.token
-                let focus = lastNote != editor.vault.selected && !editor.preview
+                let focus = lastNote != editor.vault.selected && editor.mode != .reading
                 lastNote = editor.vault.selected
                 if focus { browser.window?.makeFirstResponder(browser) }
                 if let externalBase {
@@ -87,10 +90,14 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
                 lastEditorText = editor.vault.text
             }
-            if lastPreview != editor.preview {
-                lastPreview = editor.preview
-                browser.callAsyncJavaScript("window.showPreview(visible)",
-                    arguments: ["visible": editor.preview], in: nil, in: .page, completionHandler: nil)
+            if lastMode != editor.mode {
+                lastMode = editor.mode
+                browser.callAsyncJavaScript("window.setMode(mode)",
+                    arguments: ["mode": editor.mode.rawValue], in: nil, in: .page, completionHandler: nil)
+            }
+            if let anchor = pendingAnchor {
+                pendingAnchor = nil
+                if anchor.note == editor.vault.selected { reveal(anchor.fragment) }
             }
             let names = editor.vault.notes.map { editor.vault.relative($0.url.deletingPathExtension()) }
             if lastNames != names {
@@ -125,7 +132,16 @@ struct MarkdownEditor: NSViewRepresentable {
                     editor.actions.canDeleteColumn = payload["deleteColumn"] == "yes"
                 }
             case "link":
-                if let target = payload["url"] { editor?.vault.follow(target) }
+                if let editor, let target = payload["url"], let note = editor.vault.follow(target),
+                   target.hasPrefix("note:"), let address = target.removingPercentEncoding,
+                   let hash = address.firstIndex(of: "#") {
+                    let fragment = String(address[address.index(after: hash)...])
+                    if note == lastNote && lastToken == editor.vault.editorToken {
+                        reveal(fragment)
+                    } else {
+                        pendingAnchor = (note, fragment)
+                    }
+                }
             case "image":
                 if let editor, let target = payload["url"], let id = payload["id"],
                    payload["token"] == editor.token, let source = editor.vault.imageSource(target) {
@@ -134,19 +150,26 @@ struct MarkdownEditor: NSViewRepresentable {
                         in: nil, in: .page, completionHandler: nil)
                 }
             case "paste-image":
-                if let editor, let token = payload["token"], let data = payload["data"], let mime = payload["mime"],
-                   let path = editor.vault.saveAttachment(data, mime: mime, token: token) {
-                    browser?.callAsyncJavaScript("window.insertAttachment(token, path)",
-                        arguments: ["token": token, "path": path], in: nil, in: .page, completionHandler: nil)
+                if let editor, let token = payload["token"], let id = payload["id"],
+                   let data = payload["data"], let mime = payload["mime"] {
+                    let path = editor.vault.saveAttachment(data, mime: mime, token: token)
+                    browser?.callAsyncJavaScript("window.insertAttachment(token, id, path)",
+                        arguments: ["token": token, "id": id, "path": path as Any? ?? NSNull()],
+                        in: nil, in: .page, completionHandler: nil)
                 }
             default: break
             }
         }
 
+        private func reveal(_ fragment: String) {
+            browser?.callAsyncJavaScript("window.revealAnchor(fragment)",
+                arguments: ["fragment": fragment], in: nil, in: .page, completionHandler: nil)
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            let url = navigationAction.request.url
-            decisionHandler(navigationAction.navigationType == .other && url?.isFileURL == true ? .allow : .cancel)
+            let url = navigationAction.request.url?.standardizedFileURL
+            decisionHandler(navigationAction.navigationType == .other && page != nil && url == page ? .allow : .cancel)
         }
     }
 }

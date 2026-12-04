@@ -1,6 +1,12 @@
 import { defineConfig } from "vite";
 import { readFileSync } from "node:fs";
 
+function addMermaidRuntime(html) {
+  const vendor = readFileSync(new URL("./node_modules/mermaid/dist/mermaid.min.js", import.meta.url), "base64");
+  return html.replace(/<\/body>(?=\s*<\/html>\s*$)/i,
+    `<script id="mermaid-runtime" type="application/octet-stream">${vendor}</script></body>`);
+}
+
 export default defineConfig({
   build: {
     modulePreload: false,
@@ -10,6 +16,12 @@ export default defineConfig({
   plugins: [{
     name: "inline-editor",
     enforce: "post",
+    transformIndexHtml(html, context) {
+      if (!context.server) return html;
+      return addMermaidRuntime(html
+        .replace("script-src 'unsafe-inline'", "script-src 'self' 'unsafe-inline'; connect-src 'self' ws:")
+        .replace("</body>", '<script type="module" src="/dev-preview.js"></script></body>'));
+    },
     generateBundle(_, bundle) {
       // A standalone page avoids file:// module imports in WKWebView.
       const page = bundle["index.html"];
@@ -25,9 +37,7 @@ export default defineConfig({
           return `<style>${css}</style>`;
         });
       // Keep the standalone vendor bundle inert until the first diagram appears.
-      const vendor = readFileSync(new URL("./node_modules/mermaid/dist/mermaid.min.js", import.meta.url), "base64");
-      page.source = page.source.replace("</body>",
-        `<script id="mermaid-runtime" type="application/octet-stream">${vendor}</script></body>`);
+      page.source = addMermaidRuntime(page.source);
     }
   }]
 });

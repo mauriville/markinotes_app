@@ -131,3 +131,26 @@ export function applyTable(view, action) {
   view.dispatch({ changes: { from, to, insert: rendered.join("\n") }, selection: { anchor: from + offset + 2 } });
   return true;
 }
+
+export function moveTableCell(view, direction) {
+  const { state } = view;
+  const table = tableAt(state);
+  if (!table) return false;
+  let row = table.row;
+  let column = table.column + direction;
+  if (column < 0 || column >= table.width || row === 1) {
+    row += direction;
+    if (row === 1) row += direction;
+    column = direction > 0 ? 0 : table.width - 1;
+  }
+  if (row < 0 || row >= table.rows.length) return false;
+  const line = state.doc.line(state.doc.lineAt(table.from).number + row);
+  const separators = [...line.text.matchAll(/(?<!\\)\|/g)];
+  const index = column - Number(!line.text.trimStart().startsWith("|"));
+  const from = index < 0 ? 0 : (separators[index]?.index ?? line.length - 1) + 1;
+  const next = separators[index + 1]?.index ?? line.length;
+  const offset = line.text.slice(from, next).search(/\S/);
+  view.dispatch({ selection: { anchor: line.from + from + (offset < 0 ? Math.min(1, next - from) : offset) },
+    scrollIntoView: true });
+  return true;
+}

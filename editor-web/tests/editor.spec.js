@@ -1,0 +1,111 @@
+import { test, expect } from "@playwright/test";
+import { fixture } from "../fixture.js";
+
+const pageURL = new URL("../../MarkiNotes/Resources/editor/index.html", import.meta.url).href;
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    window.messages = [];
+    window.webkit = { messageHandlers: { editor: { postMessage: (message) => window.messages.push(message) } } };
+  });
+  await page.goto(pageURL);
+  await page.evaluate((text) => window.loadNote({ token: "test", text, focus: true }), fixture);
+});
+
+test("all three modes share the document and undo history", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.evaluate(() => window.setMode("source"));
+  const editor = page.getByRole("textbox", { name: "Note text" });
+  await editor.press("Meta+End");
+  await editor.press("End");
+  await page.keyboard.insertText(" added text");
+  await page.evaluate(() => window.setMode("livePreview"));
+  await expect(page.locator(".cm-content")).toContainText("added text");
+  await page.evaluate(() => window.setMode("reading"));
+  await expect(page.locator("#preview")).toContainText("added text");
+  await page.evaluate(() => window.setMode("source"));
+  await editor.press("Meta+z");
+  await expect(page.locator(".cm-content")).not.toContainText("added text");
+  expect(errors).toEqual([]);
+});
+
+for (const colorScheme of ["light", "dark"]) {
+  test(`renders the note in Live Preview and Reading (${colorScheme})`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator(".live-notemath math")).toHaveCount(1);
+    await expect(page.locator(".live-notedisplaymath math")).toHaveCount(1);
+    await expect(page.locator(".live-wikilink a")).toHaveText("a link to examples");
+    await expect(page.locator(".live-noteinlinehtml kbd")).toHaveText("⌘E");
+    await page.screenshot({ path: testInfo.outputPath("live-preview.png") });
+    await page.screenshot({ path: testInfo.outputPath("live-preview.png") });
+    await page.evaluate(() => window.setMode("reading"));
+    const preview = page.locator("#preview");
+    await expect(preview.locator("math")).toHaveCount(2);
+    await expect(preview.locator(".properties")).toContainText("status");
+    await expect(preview.locator(".callout-tip")).toContainText("A keyboard shortcut");
+    await expect(preview.locator("table")).toContainText("Reading");
+    await expect(preview.locator(".code-toolbar")).toContainText("javascript");
+    await expect(preview.locator(".footnotes")).toContainText("A footnote.");
+    await expect(preview).not.toContainText("Hidden comment");
+    await expect(preview.locator("#block-sample-block")).toHaveText("A referenceable paragraph.");
+    await page.screenshot({ path: testInfo.outputPath("reading.png") });
+    await preview.getByRole("checkbox", { name: "Toggle task" }).check();
+    await expect.poll(() => page.evaluate(() => window.messages.findLast(({ type }) => type === "change")?.text))
+      .toContain("- [x] Edit this task");
+    await page.screenshot({ path: testInfo.outputPath("reading.png"), fullPage: true });
+  });
+}
+
+test("raw HTML is sanitized while formatting and math still render", async ({ page }) => {
+  await page.evaluate(() => {
+    window.loadNote({ token: "html", text: '<kbd style="color:red" onclick="return false">Key</kbd> $x$\n\n<iframe title="Frame"></iframe>', focus: false });
+    window.setMode("reading");
+  });
+  await expect(page.locator("#preview kbd")).toHaveText("Key");
+  await expect(page.locator("#preview [style], #preview [onclick], #preview iframe")).toHaveCount(0);
+  await expect(page.locator("#preview math")).toHaveCount(1);
+});
+
+test("clicking a rendered table cell edits that cell and Tab advances", async ({ page }) => {
+  await page.getByRole("cell", { name: "Edit Markdown" }).click();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.insertText("Direct ");
+  await page.evaluate(() => window.setMode("reading"));
+  await expect(page.locator("#preview td").filter({ hasText: "Direct Source" })).toHaveCount(1);
+});
+
+test("packaged Mermaid draws offline and reading anchors navigate within the note", async ({ page }) => {
+  await page.evaluate(() => {
+    window.loadNote({ token: "test", focus: false, text: [
+      "# Beginning", "", "[[#Target]]", "", "```mermaid", "flowchart TD", "A --> B", "```", "",
+      ...Array.from({ length: 70 }, () => "Room to scroll.\n"), "## Target", "",
+      ...Array.from({ length: 30 }, () => "Another paragraph.\n")
+    ].join("\n") });
+    window.setMode("reading");
+  });
+  await expect(page.locator("#preview .mermaid-diagram img")).toBeVisible();
+  await page.getByRole("link", { name: "#Target" }).click();
+  await expect.poll(() => page.locator("#heading-target").evaluate((heading) => heading.getBoundingClientRect().top))
+    .toBeLessThan(30);
+});
+
+test("image replies insert at the original paste position after the caret moves", async ({ page }) => {
+  await page.evaluate(() => {
+    window.loadNote({ token: "paste", text: "First\nSecond", focus: true });
+    window.setMode("source");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(["image-data"], "sample.png", { type: "image/png" }));
+    document.querySelector(".cm-content").dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })
+    );
+  });
+  await expect.poll(() => page.evaluate(() => window.messages.some(({ type }) => type === "paste-image"))).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  await page.evaluate(() => {
+    const { id } = window.messages.find(({ type }) => type === "paste-image");
+    window.insertAttachment("paste", id, "attachments/sample.png");
+  });
+  await expect.poll(() => page.evaluate(() => window.messages.findLast(({ type }) => type === "change")?.text))
+    .toBe("First![Image](attachments/sample.png)\nSecond");
+});

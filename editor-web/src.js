@@ -1,126 +1,66 @@
 import { basicSetup, EditorView } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { keymap, placeholder } from "@codemirror/view";
-import { EditorSelection, EditorState, Prec, Text, Transaction } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Prec, Text, Transaction } from "@codemirror/state";
 import { indentMore, indentLess, copyLineDown, moveLineUp, moveLineDown } from "@codemirror/commands";
 import { autocompletion } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
-import { syntaxTree } from "@codemirror/language";
-import MarkdownIt from "markdown-it";
-import hljs from "highlight.js/lib/core";
-import javascript from "highlight.js/lib/languages/javascript";
-import typescript from "highlight.js/lib/languages/typescript";
-import python from "highlight.js/lib/languages/python";
-import bash from "highlight.js/lib/languages/bash";
-import swift from "highlight.js/lib/languages/swift";
-import json from "highlight.js/lib/languages/json";
-import yaml from "highlight.js/lib/languages/yaml";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
+import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import { livePreview } from "./live-preview.js";
-import { applyBlock, applyTable, formatState, inlineFormats, inlinePair } from "./format-actions.js";
+import { applyBlock, applyTable, formatState, inlineFormats, inlinePair, moveTableCell } from "./format-actions.js";
 import { diagrams, renderDiagrams } from "./diagrams.js";
+import { headingID } from "./markdown-extras.js";
+import { highlightSyntax, noteSyntax } from "./note-syntax.js";
+import { renderMarkdown } from "./markdown-renderer.js";
+import { codeLanguages } from "./code-languages.js";
 import "./style.css";
 
 const preview = document.querySelector("#preview");
 const editor = document.querySelector("#editor");
 const menu = document.querySelector("#slash");
-for (const [name, language] of Object.entries({ javascript, typescript, python, bash, swift, json, yaml })) {
-  hljs.registerLanguage(name, language);
-}
-const renderer = new MarkdownIt({
-  html: false,
-  linkify: true,
-  highlight: (code, language) => hljs.getLanguage(language)
-    ? hljs.highlight(code, { language, ignoreIllegals: true }).value : ""
-});
-const highlightDelimiter = { resolve: "Highlight", mark: "HighlightMark" };
-const highlightSyntax = {
-  defineNodes: ["Highlight", "HighlightMark"],
-  parseInline: [{
-    name: "Highlight",
-    before: "Emphasis",
-    parse(context, code, pos) {
-      if (code !== 61 || context.char(pos + 1) !== 61) return -1;
-      const before = context.slice(pos - 1, pos);
-      const after = context.slice(pos + 2, pos + 3);
-      return context.addDelimiter(highlightDelimiter, pos, pos + 2, /\S/.test(after), /\S/.test(before));
-    }
-  }]
-};
-renderer.inline.ruler.before("emphasis", "highlight", (state, silent) => {
-  const match = /^==(\S(?:[^\n]*?\S)?)==/.exec(state.src.slice(state.pos));
-  if (!match || state.pos + match[0].length > state.posMax) return false;
-  if (!silent) {
-    state.push("mark_open", "mark", 1);
-    state.push("text", "", 0).content = match[1];
-    state.push("mark_close", "mark", -1);
-  }
-  state.pos += match[0].length;
-  return true;
-});
-renderer.renderer.rules.image = (tokens, index) => {
-  const token = tokens[index];
-  const escape = renderer.utils.escapeHtml;
-  return `<img data-image-path="${escape(token.attrGet("src"))}" alt="${escape(token.content)}">`;
-};
-renderer.core.ruler.after("inline", "tasks", ({ tokens }) => {
-  for (let i = 2; i < tokens.length; i++) {
-    const token = tokens[i];
-    const first = token.children?.[0];
-    if (tokens[i - 2].type !== "list_item_open" || first?.type !== "text") continue;
-    const task = /^\[([ xX])\] /.exec(first.content);
-    if (!task) continue;
-    first.content = first.content.slice(4);
-    const checkbox = new token.constructor("task_checkbox", "input", 0);
-    checkbox.meta = { line: token.map[0] + 1, checked: task[1] !== " " };
-    token.children.unshift(checkbox);
-  }
-});
-renderer.renderer.rules.task_checkbox = (tokens, index) => {
-  const { line, checked } = tokens[index].meta;
-  return `<input type="checkbox" aria-label="Toggle task" data-line="${line}" ${checked ? "checked" : ""}> `;
-};
-renderer.core.ruler.after("inline", "callouts", ({ tokens }) => {
-  for (let i = 2; i < tokens.length; i++) {
-    const quote = tokens[i - 2];
-    const text = tokens[i].children?.[0];
-    if (quote.type !== "blockquote_open" || text?.type !== "text") continue;
-    const label = /^\[!([A-Z]+)\](?: |$)/i.exec(text.content);
-    if (!label) continue;
-    quote.attrSet("class", "callout");
-    text.content = label[1][0].toUpperCase() + label[1].slice(1).toLowerCase() + " " +
-      text.content.slice(label[0].length);
-  }
-});
-renderer.inline.ruler.before("link", "wiki-link", (state, silent) => {
-  const match = /^\[\[([^\]\n]+)\]\]/.exec(state.src.slice(state.pos));
-  if (!match) return false;
-  if (!silent) {
-    const [target, label = target] = match[1].split("|", 2);
-    state.push("link_open", "a", 1).attrSet("href", `note:${encodeURIComponent(target)}`);
-    state.push("text", "", 0).content = label;
-    state.push("link_close", "a", -1);
-  }
-  state.pos += match[0].length;
-  return true;
-});
 let noteToken;
 let noteNames = [];
 let loading = false;
-const post = (message) => window.webkit?.messageHandlers.editor.postMessage(message);
-
-function renderMarkdown(source, block = true) {
-  const html = block ? renderer.render(source) : renderer.renderInline(source);
-  return html.replaceAll(/&lt;(\/?u)&gt;/g, "<$1>");
-}
+let mode = "livePreview";
+const post = (message) => window.webkit?.messageHandlers?.editor?.postMessage(message);
 
 let nextImageId = 0;
 function loadImages(element, editorView) {
   renderDiagrams(element, editorView);
-  for (const image of element.querySelectorAll("img[data-image-path]")) {
+  for (const image of element.querySelectorAll("img[data-image-path], img[src]")) {
+    const path = image.dataset.imagePath ?? image.getAttribute("src");
+    if (/^data:image\//i.test(path) && !image.dataset.imagePath) continue;
+    image.removeAttribute("src");
     const id = String(nextImageId++);
     image.dataset.imageId = id;
     if (editorView) image.addEventListener("load", () => editorView.requestMeasure(), { once: true });
-    post({ type: "image", token: noteToken, url: image.dataset.imagePath, id });
+    post({ type: "image", token: noteToken, url: path, id });
+  }
+  for (const code of element.querySelectorAll("pre > code")) {
+    const label = [...code.classList].find((name) => name.startsWith("language-"))?.slice(9) || "Plain text";
+    const toolbar = document.createElement("div");
+    toolbar.className = "code-toolbar";
+    toolbar.textContent = label;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Copy";
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        button.textContent = "Copied";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = document.execCommand("copy") ? "Copied" : "Selected";
+      }
+    });
+    toolbar.append(button);
+    code.before(toolbar);
   }
 }
 
@@ -233,9 +173,10 @@ const bindings = [
     key: `Mod-Alt-${digit}`, run: (view) => setBlock(view, prefix)
   })),
   ...[["Mod-b", "**"], ["Mod-i", "*"], ["Mod-u", "<u>", "</u>"],
-    ["Mod-Shift-s", "~~"], ["Mod-e", "`"], ["Mod-k", "[", "](https://)"]]
+    ["Mod-Shift-s", "~~"], ["Mod-Shift-e", "`"], ["Mod-k", "[", "](https://)"]]
     .map(([key, before, after]) => ({ key, run: (view) => wrap(view, before, after, key !== "Mod-k") })),
-  { key: "Tab", run: indentMore }, { key: "Shift-Tab", run: indentLess },
+  { key: "Tab", run: (view) => moveTableCell(view, 1) || indentMore(view) },
+  { key: "Shift-Tab", run: (view) => moveTableCell(view, -1) || indentLess(view) },
   { key: "Mod-d", run: copyLineDown },
   { key: "Mod-Shift-ArrowUp", run: moveLineUp },
   { key: "Mod-Shift-ArrowDown", run: moveLineDown },
@@ -262,19 +203,78 @@ const bindings = [
   }}
 ];
 
+let nextAttachmentID = 0;
+const attachments = new Map();
+
+function sendPastedImage(files, range) {
+  const file = [...(files ?? [])].find(
+    ({ type, size }) => /^image\/(png|jpeg|gif|webp)$/.test(type) && size < 15_000_000
+  );
+  if (!file || !window.webkit?.messageHandlers?.editor) return false;
+  const token = noteToken;
+  const id = String(nextAttachmentID++);
+  attachments.set(id, { from: range.from, to: range.to });
+  const reader = new FileReader();
+  reader.addEventListener("load", () => {
+    if (token === noteToken && attachments.has(id)) {
+      post({ type: "paste-image", token, id, mime: file.type, data: reader.result.split(",")[1] });
+    }
+  });
+  reader.addEventListener("error", () => attachments.delete(id));
+  reader.readAsDataURL(file);
+  return true;
+}
+
+const presentation = new Compartment();
+const live = livePreview(renderMarkdown, loadImages);
+const editorHighlight = HighlightStyle.define([
+  { tag: [tags.processingInstruction, tags.meta, tags.comment], color: "var(--muted)" },
+  { tag: [tags.keyword, tags.bool, tags.atom], color: "var(--syntax-keyword)" },
+  { tag: [tags.string, tags.regexp], color: "var(--syntax-string)" },
+  { tag: [tags.number, tags.literal], color: "var(--syntax-number)" },
+  { tag: [tags.link, tags.url], color: "var(--accent)" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" }
+]);
+function noteCompletion(context) {
+  const wiki = context.matchBefore(/\[\[[^[\]\n]*$/);
+  const tag = !wiki && context.matchBefore(/(?:^|\s)#[\p{L}\p{N}_/-]*$/u);
+  if (!wiki && !tag) return null;
+  const values = new Set(wiki ? noteNames : []);
+  const localAnchor = wiki && /^\[\[#/.test(wiki.text);
+  if (!wiki || localAnchor) {
+    values.clear();
+    syntaxTree(context.state).iterate({ enter(node) {
+      if (!wiki && node.name === "NoteTag") {
+        const label = context.state.doc.sliceString(node.from, node.to);
+        if (node.to !== context.pos) values.add(label.trim());
+      } else if (localAnchor && /^(?:ATX|Setext)Heading[1-6]$/.test(node.name)) {
+        const heading = context.state.doc.lineAt(node.from).text.replace(/^#{1,6}\s+|\s+#+\s*$/g, "");
+        if (heading) values.add(`#${heading}`);
+      }
+    } });
+    if (localAnchor) {
+      for (const { 1: id } of context.state.doc.toString().matchAll(/(?:^|[ \t])\^([\w-]+)[ \t]*$/gm)) {
+        values.add(`#^${id}`);
+      }
+    }
+  }
+  return {
+    from: wiki ? wiki.from + 2 : tag.from + Number(/^\s/.test(tag.text)),
+    options: [...values].map((label) => ({ label, apply: wiki ? `${label}]]` : label, type: "text" })),
+    validFor: wiki ? /^[^[\]\n]*$/ : /^#[\p{L}\p{N}_/-]*$/u
+  };
+}
+
 const extensions = [
-  basicSetup, markdown({ extensions: [...GFM, highlightSyntax] }), EditorView.lineWrapping,
-  livePreview(renderMarkdown, loadImages),
+  basicSetup,
+  yamlFrontmatter({ content: markdown({ extensions: [...GFM, highlightSyntax, noteSyntax], codeLanguages }) }),
+  syntaxHighlighting(editorHighlight),
+  EditorView.lineWrapping,
+  presentation.of(live),
   placeholder("Start writing…"),
-  autocompletion({ override: [(context) => {
-    const match = context.matchBefore(/\[\[[^[\]\n]*$/);
-    if (!match) return null;
-    return {
-      from: match.from + 2,
-      options: noteNames.map((label) => ({ label, apply: `${label}]]`, type: "text" })),
-      validFor: /^[^[\]\n]*$/
-    };
-  }] }),
+  autocompletion({ override: [noteCompletion] }),
   EditorView.contentAttributes.of({ "aria-label": "Note text", spellcheck: "true" }),
   EditorView.domEventHandlers({
     mousedown(event, view) {
@@ -285,24 +285,21 @@ const extensions = [
       const offset = position - line.from;
       for (const link of line.text.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
         if (link.index <= offset && offset <= link.index + link[0].length) {
-          post({ type: "link", url: `note:${encodeURIComponent(link[1].split("|", 1)[0])}` });
+          followLink(`note:${encodeURIComponent(link[1].split("|", 1)[0])}`);
           return true;
         }
       }
       return false;
     },
-    paste(event) {
-      const file = [...(event.clipboardData?.files ?? [])].find(
-        ({ type, size }) => /^image\/(png|jpeg|gif|webp)$/.test(type) && size < 15_000_000
-      );
-      if (!file) return false;
-      const token = noteToken;
-      const reader = new FileReader();
-      reader.addEventListener("load", () => post({
-        type: "paste-image", token, mime: file.type, data: reader.result.split(",")[1]
-      }));
-      reader.readAsDataURL(file);
+    drop(event, view) {
+      const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (position === null || !sendPastedImage(event.dataTransfer?.files, { from: position, to: position })) return false;
+      view.dispatch({ selection: { anchor: position } });
+      view.focus();
       return true;
+    },
+    paste(event, view) {
+      return sendPastedImage(event.clipboardData?.files, view.state.selection.main);
     }
   }),
   Prec.highest(keymap.of(bindings)),
@@ -315,6 +312,12 @@ const extensions = [
     return true;
   }),
   EditorView.updateListener.of((update) => {
+    if (update.docChanged) {
+      for (const range of attachments.values()) {
+        range.from = update.changes.mapPos(range.from, 1);
+        range.to = Math.max(range.from, update.changes.mapPos(range.to, -1));
+      }
+    }
     if (update.docChanged && !loading) {
       post({ type: "change", token: noteToken, text: update.state.sliceDoc() });
     }
@@ -326,7 +329,7 @@ const extensions = [
   })
 ];
 
-const view = new EditorView({ parent: editor });
+const view = new EditorView({ parent: editor, extensions });
 window.applyFormat = (token, action, attachment) => {
   if (token !== noteToken || editor.hidden) return;
   if (attachment) {
@@ -352,6 +355,7 @@ editor.addEventListener("mousedown", (event) => {
 window.setNoteNames = (names) => { noteNames = names; };
 window.loadNote = ({ token, text, focus }) => {
   loading = true;
+  attachments.clear();
   noteToken = token;
   matches = [];
   menu.hidden = true;
@@ -359,7 +363,12 @@ window.loadNote = ({ token, text, focus }) => {
     doc: text, extensions: [extensions, EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n")],
     selection: { anchor: text.search(/[\r\n]/) < 0 ? text.length : text.search(/[\r\n]/) }
   }));
-  if (!preview.hidden) showPreview(true);
+  view.dispatch({ effects: presentation.reconfigure(mode === "livePreview" ? live : []) });
+  view.scrollDOM.scrollTop = 0;
+  if (!preview.hidden) {
+    renderReading();
+    window.scrollTo(0, 0);
+  }
   else if (focus) view.focus();
   reportFormat(view);
   loading = false;
@@ -367,7 +376,8 @@ window.loadNote = ({ token, text, focus }) => {
 
 window.updateNote = ({ token, text, expected }) => {
   const normalize = (value) => value.replace(/\r\n?/g, "\n");
-  const current = view.state.doc.toString();
+    const current = view.state.doc.toString();
+  if (token !== noteToken) attachments.clear();
   noteToken = token;
   if (current !== normalize(expected) && current !== normalize(text)) {
     post({ type: "external-conflict", token, text: view.state.sliceDoc() });
@@ -391,19 +401,41 @@ window.updateNote = ({ token, text, expected }) => {
     });
     loading = false;
   }
-  if (!preview.hidden) showPreview(true);
+  if (!preview.hidden) renderReading();
   reportFormat(view);
 };
 
-window.showPreview = function showPreview(visible) {
-  editor.hidden = visible;
-  preview.hidden = !visible;
+function renderReading() {
+  preview.innerHTML = renderMarkdown(view.state.doc.toString());
+  loadImages(preview);
+}
+
+window.setMode = (next) => {
+  if (next === mode) return;
+  const sourceBlocks = () => [...preview.querySelectorAll(":scope > [data-source-line]")];
+  const fromReading = mode === "reading";
+  const line = fromReading
+    ? Number(sourceBlocks().find((block) => block.getBoundingClientRect().bottom > 0)?.dataset.sourceLine ?? 1)
+    : view.state.doc.lineAt(view.lineBlockAtHeight(view.scrollDOM.scrollTop).from).number;
+  mode = next;
+  document.body.dataset.mode = mode;
+  editor.hidden = mode === "reading";
+  preview.hidden = mode !== "reading";
   menu.hidden = true;
-  if (visible) {
-    preview.innerHTML = renderMarkdown(view.state.doc.toString());
-    loadImages(preview);
+  matches = [];
+  const effects = [presentation.reconfigure(mode === "livePreview" ? live : [])];
+  if (mode !== "reading") {
+    const number = Number.isInteger(line) ? Math.min(view.state.doc.lines, Math.max(1, line)) : 1;
+    effects.push(EditorView.scrollIntoView(view.state.doc.line(number).from, { y: "start", yMargin: 0 }));
+  }
+  view.dispatch({ effects });
+  if (mode === "reading") {
+    renderReading();
+    preview.focus({ preventScroll: true });
+    const target = sourceBlocks().findLast((block) => Number(block.dataset.sourceLine) <= line);
+    if (line > 1 && target) target.scrollIntoView({ block: "start" });
+    else window.scrollTo(0, 0);
   } else {
-    view.requestMeasure();
     view.focus();
   }
 };
@@ -412,22 +444,73 @@ window.resolveImage = (token, id, source) => {
     document.querySelector(`img[data-image-id="${id}"]`)?.setAttribute("src", source);
   }
 };
-window.insertAttachment = (token, path) => {
-  if (token === noteToken) view.dispatch(view.state.replaceSelection(`![Image](${path})`));
+window.insertAttachment = (token, id, path) => {
+  if (token !== noteToken) return;
+  const range = attachments.get(id);
+  attachments.delete(id);
+  if (range && path) {
+    view.dispatch({ changes: { ...range, insert: `![Image](${path})` } });
+    if (mode === "reading") renderReading();
+  }
 };
 preview.addEventListener("change", (event) => {
   const checkbox = event.target.closest("input[data-line]");
   if (!checkbox) return;
-  const line = view.state.doc.line(Number(checkbox.dataset.line));
-  const offset = line.text.search(/\[[ xX]\]/);
-  if (offset < 0) return;
-  const from = line.from + offset + 1;
+  const number = Number(checkbox.dataset.line);
+  if (!Number.isInteger(number) || number < 1 || number > view.state.doc.lines) return;
+  const line = view.state.doc.line(number);
+  const marker = /^(?:[ \t]*>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]/.exec(line.text);
+  if (!marker) return;
+  const from = line.from + marker[0].length - 2;
   view.dispatch({ changes: { from, to: from + 1, insert: checkbox.checked ? "x" : " " } });
 });
+
+window.revealAnchor = (fragment) => {
+  const block = fragment.startsWith("^");
+  const id = block ? `block-${fragment.slice(1)}` : `heading-${headingID(fragment)}`;
+  if (mode === "reading") {
+    document.getElementById(id)?.scrollIntoView({ block: "start" });
+    return;
+  }
+  if (block) {
+    for (let i = 1; i <= view.state.doc.lines; i++) {
+      const line = view.state.doc.line(i);
+      if (line.text.trimEnd().endsWith(` ${fragment}`)) {
+        view.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
+        return;
+      }
+    }
+  } else {
+    let anchor;
+    syntaxTree(view.state).iterate({ enter(node) {
+      if (anchor !== undefined) return false;
+      if (!/^(?:ATX|Setext)Heading[1-6]$/.test(node.name)) return;
+      const line = view.state.doc.lineAt(node.from);
+      if (headingID(line.text.replace(/^#{1,6}\s+|\s+#+\s*$/g, "")) === id.slice(8)) {
+        anchor = line.from;
+      }
+    } });
+    if (anchor !== undefined) view.dispatch({ selection: { anchor }, scrollIntoView: true });
+  }
+};
+
+function followLink(href) {
+  if (href.startsWith("#")) {
+    const target = document.getElementById(href.slice(1));
+    if (target) target.scrollIntoView({ block: "start" });
+    else window.revealAnchor(href.slice(1));
+  } else if (href.startsWith("note:%23")) {
+    try { window.revealAnchor(decodeURIComponent(href.slice(8))); } catch { /* Invalid link. */ }
+  } else {
+    post({ type: "link", url: href });
+  }
+}
+
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a");
   if (!link) return;
   event.preventDefault();
-  post({ type: "link", url: link.getAttribute("href") });
+  const href = link.getAttribute("href");
+  if (href) followLink(href);
 });
 post({ type: "ready" });

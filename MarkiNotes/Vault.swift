@@ -325,11 +325,11 @@ final class Vault {
         return String(repeating: "../", count: max(0, depth)) + "attachments/\(encoded)"
     }
 
-    func follow(_ target: String) {
+    func follow(_ target: String) -> URL? {
         let address = target.removingPercentEncoding ?? target
         if let url = URL(string: target), let scheme = url.scheme?.lowercased() {
             if ["https", "http", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
-            if scheme != "note" { return }
+            if scheme != "note" { return nil }
         }
         if let root, let selected, !address.hasPrefix("/"), URLComponents(string: target)?.scheme == nil {
             let local = URL(fileURLWithPath: address, relativeTo: selected.deletingLastPathComponent())
@@ -340,12 +340,12 @@ final class Vault {
                local.pathExtension.lowercased() != "md",
                (try? local.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
                 NSWorkspace.shared.activateFileViewerSelecting([local])
-                return
+                return nil
             }
         }
         let path = String(address.replacingOccurrences(of: "note:", with: "", options: .anchored)
             .split(separator: "#", maxSplits: 1).first ?? "")
-        guard !path.isEmpty else { return }
+        guard !path.isEmpty else { return nil }
         let currentFolder = selected?.deletingLastPathComponent() ?? root
         let name = path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
         let destination = notes.first {
@@ -357,12 +357,13 @@ final class Vault {
         }
         guard let destination else {
             error = "No note named “\(name)” was found in this vault."
-            return
+            return nil
         }
-        guard flush() else { return }
+        guard flush() else { return nil }
         folder = nil
         query = ""
         select(destination.url)
+        return selected == destination.url ? destination.url : nil
     }
 
     func togglePin(_ url: URL) {
