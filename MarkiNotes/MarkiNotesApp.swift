@@ -86,6 +86,7 @@ struct Workspace: View {
     @Binding var showTerminal: Bool
     @Binding var editorMode: EditorMode
     @FocusState private var searchFocused: Bool
+    @FocusState private var notesFocused: Bool
     @State private var editorActions = EditorActions()
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -95,24 +96,14 @@ struct Workspace: View {
                 NavigationSplitView {
                     sidebar(root)
                 } content: {
-                    noteList
+                    notesRows.navigationSplitViewColumnWidth(min: 185, ideal: 260)
                 } detail: {
                     detail(root)
                 }
                 .vaultWindowTitle(root.lastPathComponent)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        EditorToolbar(actions: editorActions)
-                            .disabled(vault.selected == nil || editorMode == .reading)
-                    }
-                    ToolbarItem {
-                        if let note = vault.selected {
-                            Menu { noteActions(note) } label: {
-                                Label("Note Actions", systemImage: "ellipsis.circle")
-                            }
-                        }
-                    }
-                }
+                .toolbar { workspaceToolbar }
+                .defaultFocus($notesFocused, true)
+                .background { searchShortcut }
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "note.text").font(.system(size: 42, weight: .light))
@@ -195,41 +186,51 @@ struct Workspace: View {
         .navigationSplitViewColumnWidth(min: 155, ideal: 195)
     }
 
-    private var noteList: some View {
-        GeometryReader { geometry in
-            let topInset = geometry.safeAreaInsets.top
-            // When the sidebar is hidden, leave the title bar to the window controls.
-            let canUseTitleBar = topInset > 0 && geometry.frame(in: .global).minX >= 90
-            VStack(spacing: 0) {
-                noteListHeader
-                    .padding(.horizontal, 12)
-                    .frame(height: canUseTitleBar ? max(46, topInset) : 60)
-                notesRows
-            }
-            .ignoresSafeArea(.container, edges: canUseTitleBar ? .top : [])
-        }
-        .background {
-            Button("Search Notes") { searchFocused = true }
-                .keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
-        }
-        .navigationSplitViewColumnWidth(min: 185, ideal: 260)
-    }
-
-    @ViewBuilder
-    private var noteListHeader: some View {
+    @ToolbarContentBuilder
+    private var workspaceToolbar: some ToolbarContent {
         if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: 6) {
+            ToolbarItem(placement: .navigation) {
                 HStack(spacing: 8) {
-                    noteSearch.glassEffect(.regular, in: .capsule)
-                    newNoteButton.buttonStyle(.glass)
+                    toolbarSearch.glassEffect(.regular, in: .capsule)
+                    toolbarNewNote
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.circle)
+                        .controlSize(.large)
                 }
             }
+            .sharedBackgroundVisibility(.hidden)
         } else {
-            HStack(spacing: 8) {
-                noteSearch.background(.quaternary, in: Capsule())
-                newNoteButton.buttonStyle(.bordered)
+            ToolbarItem(placement: .navigation) { toolbarSearch }
+            ToolbarItem(placement: .navigation) { toolbarNewNote }
+        }
+        ToolbarItem(placement: .principal) {
+            EditorToolbar(actions: editorActions)
+                .disabled(vault.selected == nil || editorMode == .reading)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            if let note = vault.selected {
+                Menu { noteActions(note) } label: {
+                    Label("Note Actions", systemImage: "ellipsis.circle")
+                }
             }
         }
+    }
+
+    private var toolbarSearch: some View {
+        noteSearch
+            .frame(width: 190)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var toolbarNewNote: some View {
+        Button("New Note", systemImage: "square.and.pencil", action: vault.newNote)
+            .labelStyle(.iconOnly)
+            .help("New Note (⌘N)")
+    }
+
+    private var searchShortcut: some View {
+        Button("Search Notes") { searchFocused = true }
+            .keyboardShortcut("f", modifiers: [.command, .shift]).hidden()
     }
 
     private var notesRows: some View {
@@ -248,6 +249,7 @@ struct Workspace: View {
                     .contextMenu { noteActions(note.url) }
             }
         }
+        .focused($notesFocused)
         .overlay {
             if vault.visibleNotes.isEmpty {
                 Text(vault.query.isEmpty ? "No notes here yet" : "No matching notes")
@@ -262,26 +264,18 @@ struct Workspace: View {
             TextField("Search notes", text: $vault.query)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
+                .onExitCommand {
+                    if vault.query.isEmpty { searchFocused = false }
+                    else { vault.query = "" }
+                }
             if !vault.query.isEmpty {
                 Button("Clear Search", systemImage: "xmark.circle.fill") { vault.query = "" }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 11)
+        .font(.system(size: 13))
         .frame(height: 36)
-    }
-
-    private var newNoteButton: some View {
-        Button(action: vault.newNote) {
-            Label("New Note", systemImage: "square.and.pencil")
-                .labelStyle(.iconOnly)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 22, height: 24)
-        }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .fixedSize()
-        .help("New Note (⌘N)")
     }
 
     @ViewBuilder
