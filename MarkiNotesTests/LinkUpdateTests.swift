@@ -1,0 +1,116 @@
+import XCTest
+@testable import MarkiNotes
+
+final class LinkUpdateTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/Vault", isDirectory: true)
+
+    func testPreservesLinkSyntaxAndSkipsCode() {
+        let source = root.appendingPathComponent("Folder/Old Note.md")
+        let destination = root.appendingPathComponent("Folder/New Note.md")
+        let note = root.appendingPathComponent("Folder/Other.md")
+        let rewriter = LinkRewriter(root: root, source: source, destination: destination,
+                                    notes: [source, note], attachments: [], aliases: [:])
+        let text = """
+            ---
+            related: "[[Old Note]]"
+            ---
+            ![[Old Note#^block|label]] [[Folder/Old Note.md#Heading]]
+            [label](./Old%20Note.md#Heading "title") [space](<Old Note.md>)
+            `[[Old Note]]` [external](https://example.com/Old%20Note.md)
+            ```markdown
+            [[Old Note]]
+            ```
+            """
+        let result = rewriter.rewrite(text, in: note)
+        XCTAssertEqual(result.count, 5)
+        XCTAssertEqual(result.text, """
+            ---
+            related: "[[New Note]]"
+            ---
+            ![[New Note#^block|label]] [[Folder/New Note.md#Heading]]
+            [label](./New%20Note.md#Heading "title") [space](<New Note.md>)
+            `[[Old Note]]` [external](https://example.com/Old%20Note.md)
+            ```markdown
+            [[Old Note]]
+            ```
+            """)
+    }
+
+    func testMoveRepairsRelativeLinksAndHandlesNameCollisions() {
+        let source = root.appendingPathComponent("A/Old.md")
+        let destination = root.appendingPathComponent("B/New.md")
+        let other = root.appendingPathComponent("A/New.md")
+        let note = root.appendingPathComponent("A/Index.md")
+        let image = root.appendingPathComponent("A/image.png")
+        let rewriter = LinkRewriter(root: root, source: source, destination: destination,
+                                    notes: [source, other, note], attachments: [image], aliases: ["alias.md": [source]])
+        XCTAssertEqual(rewriter.rewrite("[[Old]] [[Alias]] [[Missing]]", in: note).text,
+                       "[[B/New]] [[Alias]] [[Missing]]")
+        XCTAssertEqual(rewriter.rewrite("![Image](./image.png) [Index](Index.md)", in: source).text,
+                       "![Image](../A/image.png) [Index](../A/Index.md)")
+    }
+
+    @MainActor
+    func testRelocationChoicesAndConcurrentChange() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "MarkiNotesTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Old.md")
+        let destination = folder.appendingPathComponent("New.md")
+        let link = folder.appendingPathComponent("Link.md")
+        try Data().write(to: source)
+        try Data("[[Old]]".utf8).write(to: link)
+        let vault = Vault(defaults: defaults)
+        vault.open(folder)
+        let original = try XCTUnwrap(vault.notes.first { $0.title == "Old" }?.url)
+        vault.relocate(original, to: destination) { _, _ in .cancel }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        vault.relocate(original, to: destination) { _, _ in .skip }
+        XCTAssertEqual(try String(contentsOf: link, encoding: .utf8), "[[Old]]")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+
+        try Data("[[New]]".utf8).write(to: link)
+        let renamed = try XCTUnwrap(vault.notes.first { $0.title == "New" }?.url)
+        vault.relocate(renamed, to: source) { _, _ in
+            try? Data("Changed elsewhere".utf8).write(to: link)
+            return .update
+        }
+        XCTAssertEqual(try String(contentsOf: link, encoding: .utf8), "Changed elsewhere")
+        XCTAssertTrue(vault.error?.contains("Link.md") == true)
+
+        let config = folder.appendingPathComponent(".obsidian", isDirectory: true)
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        try Data(#"{"alwaysUpdateLinks":true}"#.utf8).write(to: config.appendingPathComponent("app.json"))
+        try Data("[[Old]]".utf8).write(to: link)
+        let restored = try XCTUnwrap(vault.notes.first { $0.title == "Old" }?.url)
+        vault.select(restored)
+        vault.edit("Unsaved self-link: [[Old]]", token: vault.editorToken)
+        vault.relocate(restored, to: destination) { _, _ in
+            XCTFail("Automatic updates should not prompt")
+            return .cancel
+        }
+        XCTAssertEqual(try String(contentsOf: link, encoding: .utf8), "[[New]]")
+        XCTAssertEqual(vault.text, "Unsaved self-link: [[New]]")
+        XCTAssertEqual(vault.externalPreviousURL, restored)
+        XCTAssertEqual(vault.linkUpdateStatus, "Updated 2 links in 2 notes")
+    }
+
+    func testScanBudgetForFiveThousandNotes() {
+        let source = root.appendingPathComponent("Old.md")
+        let destination = root.appendingPathComponent("New.md")
+        let notes = (0..<5_000).map { root.appendingPathComponent("Notes/Note-\($0).md") }
+        let started = ContinuousClock.now
+        let rewriter = LinkRewriter(root: root, source: source, destination: destination,
+                                    notes: notes + [source], attachments: [], aliases: [:])
+        let count = notes.reduce(0) { total, note in
+            total + rewriter.rewrite("A link to [[Old]], an unchanged [[Note-1]], and `[[Old]]`.", in: note).count
+        }
+        XCTAssertEqual(count, notes.count)
+        XCTAssertLessThan(started.duration(to: .now), .seconds(10))
+    }
+}

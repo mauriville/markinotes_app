@@ -26,3 +26,22 @@ targets:
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
         CODE_SIGN_IDENTITY: "-"
+  MarkiNotesTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [MarkiNotesTests]
+    dependencies:
+      - target: MarkiNotes
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: 6.0
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  MarkiNotes:
+    build:
+      targets:
+        MarkiNotes: all
+        MarkiNotesTests: [test]
+    test:
+      targets: [MarkiNotesTests]

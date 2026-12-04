@@ -137,6 +137,11 @@ struct Workspace: View {
             if root == nil { showTerminal = false }
         }
         .onReceive(refreshTimer) { _ in if vault.needsPolling { vault.refresh() } }
+        .task(id: vault.linkUpdateStatus) {
+            guard vault.linkUpdateStatus != nil else { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            vault.clearLinkUpdateStatus()
+        }
         .alert("MarkiNotes", isPresented: Binding(get: { vault.error != nil }, set: { if !$0 { vault.error = nil } })) {
             Button("OK") { vault.error = nil }
         } message: { Text(vault.error ?? "") }
@@ -280,19 +285,23 @@ struct Workspace: View {
                     notePath(note)
                         .layoutPriority(1)
                     Divider().frame(height: 14)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) {
+                    if let summary = vault.linkUpdateStatus {
+                        Text(summary).lineLimit(1).help(summary)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
+                                Text("\(editorActions.words.formatted()) words")
+                                Text("\(editorActions.characters.formatted()) chars")
+                                editorPosition
+                            }.fixedSize()
+                            HStack(spacing: 6) {
+                                Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
+                                editorPosition
+                            }.fixedSize()
                             Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
-                            Text("\(editorActions.words.formatted()) words")
-                            Text("\(editorActions.characters.formatted()) chars")
-                            editorPosition
-                        }.fixedSize()
-                        HStack(spacing: 6) {
-                            Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
-                            editorPosition
-                        }.fixedSize()
-                        Text(vault.conflict ? "Conflict" : vault.dirty ? "Editing" : "Saved")
-                            .fixedSize()
+                                .fixedSize()
+                        }
                     }
                 }
                 Spacer(minLength: 0)

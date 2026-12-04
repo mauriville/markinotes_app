@@ -25,6 +25,8 @@ final class Vault {
     private(set) var text = ""
     private(set) var editorToken = UUID().uuidString
     private(set) var externalBase: String?
+    private(set) var externalPreviousURL: URL?
+    private(set) var linkUpdateStatus: String?
     private var watcher: VaultWatcher?
     var needsPolling: Bool { root != nil && watcher == nil }
     private(set) var pins: Set<String> = []
@@ -72,6 +74,7 @@ final class Vault {
         attachmentURLs = []
         folders = []
         pins = []
+        linkUpdateStatus = nil
         resetEditor()
         defaults.set("", forKey: "openVault")
     }
@@ -118,6 +121,7 @@ final class Vault {
             root = url
             defaults.set(url.path, forKey: "openVault")
             folder = nil
+            linkUpdateStatus = nil
             query = ""
             resetEditor()
             recents.removeAll { $0.path == url.path }
@@ -446,18 +450,96 @@ final class Vault {
 
     private var pinKey: String { "pins:\(root?.path ?? "")" }
 
-    private func relocate(_ url: URL, to destination: URL) {
-        guard url != destination, flush() else { return }
+    enum LinkUpdateChoice { case update, skip, cancel }
+
+    private struct LinkUpdate {
+        let note: URL
+        let original: Data
+        let rewritten: String
+        let count: Int
+    }
+
+    func relocate(_ url: URL, to destination: URL,
+                  choose: ((Int, Int) -> LinkUpdateChoice)? = nil) {
+        guard let root, url.path != destination.path, flush(),
+              VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
         perform {
+            refresh()
+            guard notes.contains(where: { $0.url == url }) else { return }
+            let rewriter = LinkRewriter(root: root, source: url, destination: destination,
+                                        notes: notes.map(\.url), attachments: attachmentURLs, aliases: linkAliases)
+            var updates: [LinkUpdate] = []
+            var skipped: [URL] = []
+            for note in notes {
+                guard let data = try? Data(contentsOf: note.url), let text = String(data: data, encoding: .utf8) else {
+                    skipped.append(note.url)
+                    continue
+                }
+                let result = rewriter.rewrite(text, in: note.url)
+                if result.count > 0 {
+                    updates.append(LinkUpdate(note: note.url, original: data, rewritten: result.text, count: result.count))
+                }
+            }
+            if !updates.isEmpty, VaultLinkSettings.read(from: root).alwaysUpdateLinks != true {
+                let count = updates.reduce(0) { $0 + $1.count }
+                switch choose?(count, updates.count) ?? confirmLinkUpdates(count, notes: updates.count) {
+                case .update: break
+                case .skip: updates = []; skipped = []
+                case .cancel: return
+                }
+            }
+            // The prompt runs a nested event loop; the workspace can change while it is open.
+            guard self.root == root, flush() else { return }
+            guard VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
             try files.moveItem(at: url, to: destination)
+            linkUpdateStatus = nil
             if isPinned(url) { togglePin(url); togglePin(destination) }
-            if selected == url {
-                selected = destination
-                folder = nil
+            let movedSelection = selected == url
+            if movedSelection { selected = destination; folder = nil }
+            var updatedLinks = 0
+            var updatedNotes = 0
+            for update in updates {
+                let target = update.note == url ? destination : update.note
+                do {
+                    guard VaultLinks.contains(target, in: root),
+                          try Data(contentsOf: target) == update.original else {
+                        skipped.append(target)
+                        continue
+                    }
+                    try Data(update.rewritten.utf8).write(to: target, options: .atomic)
+                    updatedLinks += update.count
+                    updatedNotes += 1
+                } catch {
+                    skipped.append(target)
+                }
             }
             refresh()
+            if movedSelection, externalBase != nil { externalPreviousURL = url }
+            if updatedLinks > 0 {
+                linkUpdateStatus = "Updated \(updatedLinks) \(updatedLinks == 1 ? "link" : "links") in \(updatedNotes) \(updatedNotes == 1 ? "note" : "notes")"
+            }
+            if !skipped.isEmpty {
+                error = "The note was moved or renamed, but these notes could not be checked or updated:\n" +
+                    skipped.map { relative($0) }.joined(separator: "\n")
+            }
         }
     }
+
+    private func confirmLinkUpdates(_ count: Int, notes: Int) -> LinkUpdateChoice {
+        let alert = NSAlert()
+        alert.messageText = "Update \(count) \(count == 1 ? "link" : "links") in \(notes) \(notes == 1 ? "note" : "notes")?"
+        alert.addButton(withTitle: "Update Links")
+        alert.addButton(withTitle: "Don’t Update")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[2].keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .update
+        case .alertSecondButtonReturn: return .skip
+        default: return .cancel
+        }
+    }
+
+    func clearLinkUpdateStatus() { linkUpdateStatus = nil }
 
     private func uniqueNote(in folder: URL, title: String) -> URL {
         var url = folder.appendingPathComponent("\(title).md")
@@ -494,6 +576,7 @@ final class Vault {
         dirty = false
         conflict = false
         externalBase = nil
+        externalPreviousURL = nil
         editorToken = UUID().uuidString
     }
 
@@ -504,6 +587,7 @@ final class Vault {
         dirty = false
         conflict = false
         externalBase = nil
+        externalPreviousURL = nil
         editorToken = UUID().uuidString
     }
 

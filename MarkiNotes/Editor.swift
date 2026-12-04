@@ -77,9 +77,11 @@ struct MarkdownEditor: NSViewRepresentable {
         func sync() {
             guard ready, let browser, let editor else { return }
             if lastToken != editor.token {
-                let externalBase = lastNote == editor.vault.selected ? editor.vault.externalBase : nil
+                let sameNote = lastNote == editor.vault.selected ||
+                    (lastNote != nil && lastNote == editor.vault.externalPreviousURL)
+                let externalBase = sameNote ? editor.vault.externalBase : nil
                 lastToken = editor.token
-                let focus = lastNote != editor.vault.selected && editor.mode != .reading
+                let focus = !sameNote && editor.mode != .reading
                 lastNote = editor.vault.selected
                 if focus { browser.window?.makeFirstResponder(browser) }
                 if let externalBase {

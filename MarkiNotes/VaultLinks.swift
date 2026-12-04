@@ -4,6 +4,7 @@ struct VaultLinkSettings: Decodable {
     var attachmentFolderPath: String?
     var useMarkdownLinks: Bool?
     var newLinkFormat: String?
+    var alwaysUpdateLinks: Bool?
 
     static func read(from root: URL) -> Self {
         let config = root.appendingPathComponent(".obsidian/app.json").resolvingSymlinksInPath()
