@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --base ./ --outDir ../MarkiNotes/Resources/editor --emptyOutDir",
+    "build": "vite build --base ./",
     "dev": "vite",
     "test": "node --test tests/markdown.test.js && npm run build && playwright test"
   },

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { fixture } from "../fixture.js";
 
-const pageURL = new URL("../../MarkiNotes/Resources/editor/index.html", import.meta.url).href;
+const pageURL = new URL("../dist/index.html", import.meta.url).href;
 
 test("shows a missing wiki link without changing its click target", async ({ page }) => {
   await page.goto(pageURL);

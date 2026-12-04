@@ -2,5 +2,6 @@
 build/
 build.log
 *.xcodeproj/
-editor-web/node_modules/
-MarkiNotes/Resources/editor/
+editor/node_modules/
+editor/dist/
+macos/MarkiNotes/Resources/editor/
