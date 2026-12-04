@@ -99,7 +99,7 @@ struct Workspace: View {
                 } detail: {
                     detail(root)
                 }
-                .navigationTitle(root.lastPathComponent)
+                .vaultWindowTitle(root.lastPathComponent)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         EditorToolbar(actions: editorActions)
@@ -397,5 +397,17 @@ struct Workspace: View {
             return Text("\(minutes) min read")
         }
         return Text("Ln \(editorActions.line), Col \(editorActions.column)")
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func vaultWindowTitle(_ title: String) -> some View {
+        if #available(macOS 15.0, *) {
+            navigationTitle(title)
+                .toolbar(removing: .title)
+        } else {
+            navigationTitle("")
+        }
     }
 }
