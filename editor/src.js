@@ -163,6 +163,8 @@ function reportFormat(view) {
 }
 
 let statusTimer;
+let countTimer;
+let editingCounts = false;
 let countedDocument;
 let words = 0;
 let characters = 0;
@@ -174,13 +176,14 @@ function scheduleStatus(view) {
     statusTimer = undefined;
     if (noteToken === undefined) return;
     const { doc, selection } = view.state;
-    if (doc !== countedDocument) {
+    if (!editingCounts && doc !== countedDocument) {
       const text = doc.toString();
       if (wordSegmenter) {
         words = 0;
         characters = 0;
         for (const segment of wordSegmenter.segment(text)) if (segment.isWordLike) words++;
-        for (const _ of characterSegmenter.segment(text)) characters++;
+        if (/^[\x00-\x7f]*$/.test(text) && !text.includes("\r\n")) characters = text.length;
+        else for (const _ of characterSegmenter.segment(text)) characters++;
       } else {
         words = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
         characters = Array.from(text).length;
@@ -191,6 +194,15 @@ function scheduleStatus(view) {
     post({ type: "status", token: noteToken, words: String(words), characters: String(characters),
       line: String(line.number), column: String(selection.main.head - line.from + 1) });
   }, 200);
+}
+
+function scheduleCounts(view) {
+  editingCounts = true;
+  clearTimeout(countTimer);
+  countTimer = setTimeout(() => {
+    editingCounts = false;
+    scheduleStatus(view);
+  }, 800);
 }
 
 let matches = [];
@@ -418,6 +430,7 @@ const extensions = [
     }
     if (update.docChanged && !loading) {
       post({ type: "change", token: noteToken, text: update.state.sliceDoc() });
+      scheduleCounts(update.view);
     }
     if (update.docChanged || update.selectionSet) {
       reportFormat(update.view);
@@ -476,21 +489,44 @@ editor.addEventListener("mousedown", (event) => {
   view.dispatch({ selection: { anchor } });
   view.focus();
 });
+const pendingLinks = new Map();
+const pendingLinkURLs = new Map();
+
+function clearPendingLinks() {
+  pendingLinks.clear();
+  pendingLinkURLs.clear();
+}
+
 function checkWikiLinks(container) {
   for (const link of container.querySelectorAll('a[href^="note:"]')) {
+    const url = link.getAttribute("href");
+    const pending = pendingLinks.get(url);
+    if (pending !== undefined) {
+      link.dataset.linkStatusId = pending;
+      continue;
+    }
     const id = String(nextImageId++);
+    pendingLinks.set(url, id);
+    pendingLinkURLs.set(id, url);
     link.dataset.linkStatusId = id;
-    post({ type: "link-status", token: noteToken, id, url: link.getAttribute("href") });
+    post({ type: "link-status", token: noteToken, id, url });
   }
 }
 
 window.resolveLinkStatus = (token, id, missing) => {
   if (token !== noteToken || !/^\d+$/.test(id)) return;
-  document.querySelector(`[data-link-status-id="${id}"]`)?.classList.toggle("missing-note", missing);
+  const url = pendingLinkURLs.get(id);
+  if (url === undefined) return;
+  pendingLinks.delete(url);
+  pendingLinkURLs.delete(id);
+  for (const link of document.querySelectorAll(`[data-link-status-id="${id}"]`)) {
+    link.classList.toggle("missing-note", missing);
+  }
 };
 
 window.setNoteNames = (names) => {
   noteNames = names;
+  clearPendingLinks();
   checkWikiLinks(editor);
   checkWikiLinks(preview);
 };
@@ -498,6 +534,9 @@ window.noteSnapshot = (token) => token === noteToken ? view.state.sliceDoc() : n
 window.loadNote = ({ token, text, focus }) => {
   loading = true;
   attachments.clear();
+  clearPendingLinks();
+  clearTimeout(countTimer);
+  editingCounts = false;
   noteToken = token;
   matches = [];
   menu.hidden = true;
@@ -520,7 +559,12 @@ window.loadNote = ({ token, text, focus }) => {
 window.updateNote = ({ token, text, expected }) => {
   const normalize = (value) => value.replace(/\r\n?/g, "\n");
     const current = view.state.doc.toString();
-  if (token !== noteToken) attachments.clear();
+  if (token !== noteToken) {
+    attachments.clear();
+    clearPendingLinks();
+    clearTimeout(countTimer);
+    editingCounts = false;
+  }
   noteToken = token;
   if (current !== normalize(expected) && current !== normalize(text)) {
     post({ type: "external-conflict", token, text: view.state.sliceDoc() });

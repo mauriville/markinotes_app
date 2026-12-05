@@ -66,11 +66,13 @@ test("shows a missing wiki link without changing its click target", async ({ pag
         queueMicrotask(() => window.resolveLinkStatus(message.token, message.id, true));
       }
     } } } };
-    window.loadNote({ token: "links", text: "# Draft\n\n[[Projects/New note]]", focus: false });
+    window.loadNote({ token: "links", text: "# Draft\n\n[[Projects/New note]] and [[Projects/New note|Again]]", focus: false });
     window.setMode("reading");
   });
   const link = page.getByRole("link", { name: "Projects/New note" });
   await expect(link).toHaveClass("missing-note");
+  await expect(page.getByRole("link", { name: "Again" })).toHaveClass("missing-note");
+  expect(await page.evaluate(() => window.messages.filter(({ type }) => type === "link-status").length)).toBe(1);
   await link.click();
   expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "link")?.url))
     .toBe("note:Projects%2FNew%20note");

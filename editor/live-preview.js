@@ -115,20 +115,23 @@ export function livePreview(render, loadImages) {
   }).range(from, to);
   const active = (state, from, to) => state.selection.ranges.some((range) => range.from <= to && range.to >= from);
   const activeLine = (state, from, to) => active(state, state.doc.lineAt(from).from, state.doc.lineAt(to).to);
-  const frontmatter = (state) => {
-    if (state.doc.line(1).text !== "---") return 0;
+  const frontmatter = (state, previous) => {
+    if (state.doc.line(1).text !== "---") return null;
     const prefix = state.doc.sliceString(0, Math.min(state.doc.length, 32768));
     const match = /^---\n[\s\S]*?\n---(?=\n|$)/.exec(prefix);
-    return match && render(match[0], true).includes('class="properties"') ? match[0].length : 0;
+    if (!match) return null;
+    const source = match[0];
+    if (source === previous?.source) return previous;
+    return { source, length: render(source, true).includes('class="properties"') ? source.length : 0 };
   };
-  function blockCandidates(state) {
+  function blockCandidates(state, properties) {
     const candidates = [];
-    const properties = frontmatter(state);
     if (properties) candidates.push({ from: 0, to: properties, kind: "Properties" });
     syntaxTree(state).iterate({
       enter(node) {
         const { name, from, to } = node;
         if (to <= properties) return false;
+        if (!blockKinds.has(name) && name !== "FencedCode" && name !== "Blockquote") return;
         const line = state.doc.lineAt(from);
         const kind = name === "FencedCode"
           ? (/^\s*(?:`{3,}|~{3,})mermaid\s*$/i.test(line.text) ? "Diagram" : "CodeCard")
@@ -258,15 +261,17 @@ export function livePreview(render, loadImages) {
 
   const blockField = StateField.define({
     create(state) {
-      const candidates = blockCandidates(state);
-      return { candidates, decorations: blockDecorations(state, candidates) };
+      const properties = frontmatter(state);
+      const candidates = blockCandidates(state, properties?.length ?? 0);
+      return { properties, candidates, decorations: blockDecorations(state, candidates) };
     },
     update(value, transaction) {
       const { startState, state, docChanged } = transaction;
       const changed = docChanged || syntaxTree(startState) !== syntaxTree(state);
-      const candidates = changed ? blockCandidates(state) : value.candidates;
+      const properties = docChanged ? frontmatter(state, value.properties) : value.properties;
+      const candidates = changed ? blockCandidates(state, properties?.length ?? 0) : value.candidates;
       return changed || !state.selection.eq(startState.selection)
-        ? { candidates, decorations: blockDecorations(state, candidates) } : value;
+        ? { properties, candidates, decorations: blockDecorations(state, candidates) } : value;
     },
     provide: (field) => EditorView.decorations.from(field, (value) => value.decorations)
   });

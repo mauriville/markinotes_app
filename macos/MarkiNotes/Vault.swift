@@ -20,6 +20,8 @@ final class Vault {
     private(set) var root: URL?
     private(set) var folders: [URL] = []
     private(set) var notes: [Note] = []
+    private(set) var noteLinkNames: [String] = []
+    private var linkAliases: [String: [URL]] = [:]
     private var attachmentURLs: [URL] = []
     private(set) var recents: [URL] = []
     private(set) var selected: URL?
@@ -79,6 +81,7 @@ final class Vault {
         folder = nil
         query = ""
         notes = []
+        rebuildLinkNames()
         visibleNotes = []
         attachmentURLs = []
         folders = []
@@ -146,6 +149,7 @@ final class Vault {
             query = ""
             resetEditor()
             notes = []
+            rebuildLinkNames()
             visibleNotes = []
             folders = []
             attachmentURLs = []
@@ -279,7 +283,13 @@ final class Vault {
         let sortedFolders = snapshot.folders
         let sortedNotes = snapshot.notes
         if folders != sortedFolders { folders = sortedFolders }
-        if notes != sortedNotes { notes = sortedNotes }
+        if notes != sortedNotes {
+            let linksChanged = notes.count != sortedNotes.count || !zip(notes, sortedNotes).allSatisfy {
+                $0.id == $1.id && $0.aliases == $1.aliases
+            }
+            notes = sortedNotes
+            if linksChanged { rebuildLinkNames() }
+        }
         if let folder, !folders.contains(folder) { self.folder = nil }
         guard let selected else { return }
         if let data = try? Data(contentsOf: selected) {
@@ -346,7 +356,10 @@ final class Vault {
                 ?? .distantPast
             lastSave = (file, file.resolvingSymlinksInPath().path, date)
             if let index = notes.firstIndex(where: { $0.url.path == selected.path }) {
-                notes[index] = Self.makeNote(url: notes[index].url, date: date, text: text)
+                let updated = Self.makeNote(url: notes[index].url, date: date, text: text)
+                let aliasesChanged = updated.aliases != notes[index].aliases
+                notes[index] = updated
+                if aliasesChanged { rebuildLinkNames() }
             }
             // A scan started before this write can contain stale metadata.
             if initialScan != nil { scheduleScan(debounce: true) }
@@ -650,19 +663,16 @@ final class Vault {
         }
     }
 
-    private var linkAliases: [String: [URL]] {
-        Dictionary(grouping: notes.flatMap { note in
+    private func rebuildLinkNames() {
+        let index = Dictionary(grouping: notes.flatMap { note in
             Set(note.aliases.map { "\($0.lowercased()).md" }).map { ($0, note.url) }
         }, by: { $0.0 }).mapValues { $0.map(\.1) }
-    }
-
-    var noteLinkNames: [String] {
+        linkAliases = index
         let paths = notes.map { relative($0.url.deletingPathExtension()) }
-        let index = linkAliases
         let aliases = notes.flatMap(\.aliases).filter {
             !$0.contains(where: { "#|[]/".contains($0) }) && index["\($0.lowercased()).md"]?.count == 1
         }
-        return Array(Set(paths + aliases)).sorted()
+        noteLinkNames = Array(Set(paths + aliases)).sorted()
     }
 
     func togglePin(_ url: URL) {
