@@ -14,11 +14,22 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EditorDirectory>$(MSBuildProjectDirectory)\..\..\editor</EditorDirectory>
+    <TerminalWeb>$(MSBuildProjectDirectory)\Terminal\web</TerminalWeb>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <EditorSource Include="$(EditorDirectory)\*.js;$(EditorDirectory)\*.html;$(EditorDirectory)\*.css;$(EditorDirectory)\package*.json" />
     <Content Include="$(EditorDirectory)\dist\index.html" Link="editor\index.html"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\index.html;$(TerminalWeb)\terminal.js;$(TerminalWeb)\terminal.css"
+             Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\xterm\lib\xterm.js;$(TerminalWeb)\node_modules\@xterm\xterm\css\xterm.css;$(TerminalWeb)\node_modules\@xterm\addon-fit\lib\addon-fit.js;$(TerminalWeb)\node_modules\@xterm\addon-web-links\lib\addon-web-links.js"
+             Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\xterm\LICENSE" Link="terminal\licenses\xterm.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\addon-fit\LICENSE" Link="terminal\licenses\addon-fit.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\addon-web-links\LICENSE" Link="terminal\licenses\addon-web-links.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="RestoreEditor" Inputs="$(EditorDirectory)\package-lock.json;$(EditorDirectory)\package.json"
@@ -37,5 +48,10 @@
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
     </ItemGroup>
+  </Target>
+  <Target Name="RestoreTerminal" BeforeTargets="PrepareForBuild"
+          Inputs="$(TerminalWeb)\package-lock.json;$(TerminalWeb)\package.json"
+          Outputs="$(TerminalWeb)\node_modules\.package-lock.json">
+    <Exec WorkingDirectory="$(TerminalWeb)" Command="npm ci" />
   </Target>
 </Project>

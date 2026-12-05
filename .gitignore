@@ -6,4 +6,5 @@ editor/node_modules/
 editor/dist/
 windows/**/bin/
 windows/**/obj/
+windows/MarkiNotes/Terminal/web/node_modules/
 macos/MarkiNotes/Resources/editor/

@@ -1,6 +1,6 @@
 param([string]$Release = "build/windows", [string]$Screenshot = "build/windows-workspace.png", [switch]$VerifyConflict,
       [switch]$VerifyTitleBar, [string]$NormalScreenshot, [switch]$VerifyAttachment, [switch]$VerifySingleInstance,
-      [switch]$VerifyStartupRetry)
+      [switch]$VerifyStartupRetry, [switch]$VerifyTerminal)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
 Add-Type @"
@@ -66,6 +66,7 @@ $env:MARKINOTES_DATA_DIR = Join-Path (Split-Path $fixture) "AppData"
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:MARKINOTES_DATA_DIR "WebView2"
 $app = Join-Path $releasePath "MarkiNotes.exe"
 $p = $null
+$terminalPids = @()
 $sub = [Windows.Automation.TreeScope]::Descendants
 $all = [Windows.Automation.Condition]::TrueCondition
 
@@ -181,6 +182,14 @@ try {
     } while (!$saved -and (Get-Date) -lt $deadline)
     if (!$saved) { throw "Formatting was not autosaved: $([IO.File]::ReadAllText($sample))" }
     "Opened a vault, loaded a note, applied checklist formatting, and verified autosave."
+    if ($VerifyTerminal) {
+        if (!$env:MARKINOTES_SMOKE_CDP) { throw "Set MARKINOTES_SMOKE_CDP and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for terminal verification." }
+        $terminalResult = Join-Path $env:MARKINOTES_DATA_DIR "terminal-pids.json"
+        node (Join-Path $PSScriptRoot "verify-windows-terminal.mjs") $env:MARKINOTES_SMOKE_CDP $terminalResult
+        if ($LASTEXITCODE -ne 0) { throw "Terminal verification failed." }
+        $terminalPids = @(Get-Content $terminalResult -Raw | ConvertFrom-Json)
+        Save-Screenshot $Screenshot
+    }
     if ($VerifyAttachment) {
         $attach = Find-Ui { $_.Current.AutomationId -eq "AttachButton" -and $_.Current.IsEnabled }
         $attach.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -247,4 +256,11 @@ try {
         ForEach-Object { taskkill.exe /PID $_.ProcessId /T /F | Out-Null }
     $env:MARKINOTES_DATA_DIR = $originalData
     $env:WEBVIEW2_USER_DATA_FOLDER = $originalWebViewData
+}
+if ($terminalPids.Count -ne 0) {
+    foreach ($pidToCheck in $terminalPids) {
+        $process = Get-Process -Id $pidToCheck -ErrorAction SilentlyContinue
+        if ($process -and !$process.WaitForExit(3000)) { throw "Terminal process $pidToCheck survived app shutdown." }
+    }
+    "Closing MarkiNotes ended PowerShell and its child process."
 }

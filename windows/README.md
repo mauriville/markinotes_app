@@ -12,7 +12,9 @@ Type `[[` to autocomplete note paths and Obsidian aliases. Click links in Readin
 
 Use **Attach file**, paste an image or copied files, or drop files into an editable note. Files outside the vault are copied into its attachment folder. MarkiNotes honors Obsidian’s attachment folder and link format preferences. Images display inline, supported audio and video play in the note, and PDFs show a first-page preview. Open an attachment from its preview or Ctrl-click to reveal it in Explorer. Other file types are revealed in Explorer.
 
-Terminal support is planned for a later phase.
+Open the **Terminal** from the left end of the status bar or with **Ctrl+`**. It starts PowerShell 7 if installed, otherwise Windows PowerShell, in the current note’s folder (or the selected folder or vault root). Drag the divider to resize it. Hiding the panel keeps its session running; closing or switching vaults, restarting the terminal, or quitting MarkiNotes ends the session and its child processes.
+
+**Ctrl+C** copies selected text or interrupts the running command. **Ctrl+V**, **Ctrl+Shift+V**, or right-click pastes. Press **Enter** after the shell exits to restart it.
 
 ## Build and run
 
@@ -36,4 +38,13 @@ To smoke-test the published app with an isolated vault and WebView2 profile:
 
 ```powershell
 powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyStartupRetry -VerifySingleInstance -VerifyAttachment
+```
+
+To include the PowerShell session and shutdown check, enable a loopback debugging port for the isolated test WebView and add `-VerifyTerminal`:
+
+```powershell
+$env:MARKINOTES_SMOKE_CDP = '48931'
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=48931 --remote-debugging-address=127.0.0.1'
+powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyTerminal
+Remove-Item Env:\MARKINOTES_SMOKE_CDP, Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 ```

@@ -1,0 +1,15 @@
+:root {
+  color-scheme: light dark;
+  background: light-dark(#fbfafb, #202023);
+}
+
+body {
+  margin: 0;
+}
+
+#terminal {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  padding: 3px 8px;
+}

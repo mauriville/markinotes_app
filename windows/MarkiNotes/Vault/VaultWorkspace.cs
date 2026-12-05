@@ -30,6 +30,7 @@ public sealed partial class MainWindow
             refreshTimer.Stop();
             vault?.Dispose();
             vault = null;
+            terminal.Close();
             editor.Close();
         };
     }
@@ -60,6 +61,8 @@ public sealed partial class MainWindow
 
     private void SetVault(VaultFolder? next)
     {
+        terminal.Stop();
+        SetTerminalVisible(false);
         vault?.Dispose();
         vault = next;
         editor.ClearMedia();

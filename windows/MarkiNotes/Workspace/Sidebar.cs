@@ -19,6 +19,7 @@ public sealed partial class MainWindow
         AddShortcut(VirtualKey.F, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, "search");
         AddShortcut(VirtualKey.E, VirtualKeyModifiers.Control, "reading");
         AddShortcut(VirtualKey.S, VirtualKeyModifiers.Control, "save");
+        AddShortcut((VirtualKey)0xC0, VirtualKeyModifiers.Control, "terminal"); // VK_OEM_3 (backtick on US keyboards)
         var delete = new KeyboardAccelerator { Key = VirtualKey.Delete, ScopeOwner = NoteList };
         delete.Invoked += async (_, args) =>
         {
@@ -58,6 +59,7 @@ public sealed partial class MainWindow
             "open-vault" => RunWorkspaceActionAsync(() => PickVaultAsync(create: false)),
             "reading" when note is not null => ChangeModeAsync(CurrentMode == "reading" ? preferences.EditingMode : "reading"),
             "save" => RunWorkspaceActionAsync(async () => { await ConfirmChangesAsync(); }),
+            "terminal" => ToggleTerminalAsync(),
             _ => Task.CompletedTask
         };
     }

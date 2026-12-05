@@ -91,7 +91,9 @@ public sealed partial class MainWindow
         foreach (var button in ModePicker.Children.OfType<ToggleButton>()) button.IsEnabled = !busy;
         NewFolderButton.IsEnabled = !busy && vault is not null;
         ComposeButton.IsEnabled = editorReady && NewFolderButton.IsEnabled;
-        EditorStatus.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
+        EditorStatus.Visibility = vault is not null ? Visibility.Visible : Visibility.Collapsed;
+        PathButton.Visibility = StatusItems.Visibility = ModePicker.Visibility =
+            PathStatusDivider.Visibility = ModeStatusDivider.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
         ConflictButton.Visibility = diskConflict ? Visibility.Visible : Visibility.Collapsed;
         Status.Visibility = diskConflict ? Visibility.Collapsed : Visibility.Visible;
         Status.Text = note?.Dirty == true ? "Editing" : "Saved";

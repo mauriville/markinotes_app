@@ -87,7 +87,8 @@ internal sealed class EditorHost(WebView2 view)
               const key = event.key.toLowerCase();
               const action = event.shiftKey
                 ? { n: "new-folder", f: "search" }[key]
-                : { n: "new-note", o: "open-vault", e: "reading", s: "save" }[key];
+                : event.code === "Backquote" ? "terminal"
+                  : { n: "new-note", o: "open-vault", e: "reading", s: "save" }[key];
               if (!action) return;
               event.preventDefault();
               event.stopImmediatePropagation();

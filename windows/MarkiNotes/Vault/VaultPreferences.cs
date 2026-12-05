@@ -11,6 +11,7 @@ internal sealed class VaultPreferences
     public string? OpenVault { get; set; }
     public double SidebarWidth { get; set; } = 200;
     public double NotesWidth { get; set; } = 265;
+    public double TerminalHeight { get; set; } = 215;
     public bool SidebarHidden { get; set; }
     public string EditorMode { get; set; } = "livePreview";
     public string EditingMode { get; set; } = "livePreview";
