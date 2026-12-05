@@ -135,6 +135,17 @@ final class LinkUpdateTests: XCTestCase {
         XCTAssertEqual(vault.linkUpdateStatus, "Updated 2 links in 2 notes")
     }
 
+    func testRenameRewritesPartiallyEncodedLink() {
+        let source = root.appendingPathComponent("Old Note.md")
+        let destination = root.appendingPathComponent("New Note.md")
+        let other = root.appendingPathComponent("Other.md")
+        let rewriter = LinkRewriter(root: root, source: source, destination: destination,
+                                    notes: [source, other], attachments: [], aliases: [:])
+        let result = rewriter.rewrite("[open](%4Fld%20%4Eote.md)", in: other)
+        XCTAssertEqual(result.text, "[open](New%20Note.md)")
+        XCTAssertEqual(result.count, 1)
+    }
+
     func testScanBudgetForFiveThousandNotes() {
         let source = root.appendingPathComponent("Old.md")
         let destination = root.appendingPathComponent("New.md")

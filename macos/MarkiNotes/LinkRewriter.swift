@@ -6,11 +6,15 @@ struct LinkRewriter {
     let destination: URL
     private let before: Index
     private let after: Index
+    private let sourceNames: Set<String>
 
     init(root: URL, source: URL, destination: URL, notes: [URL], attachments: [URL], aliases: [String: [URL]]) {
         self.root = root
         self.source = source
         self.destination = destination
+        sourceNames = Set(aliases.compactMap { key, targets in
+            targets.contains(source) ? String(key.dropLast(3)) : nil
+        }).union([source.deletingPathExtension().lastPathComponent.lowercased()])
         before = Index(notes: notes, attachments: attachments, aliases: aliases)
         after = Index(notes: notes.map { $0 == source ? destination : $0 }, attachments: attachments,
                       aliases: aliases.mapValues { $0.map { $0 == source ? destination : $0 } })
@@ -63,6 +67,11 @@ struct LinkRewriter {
         """#)
 
     func rewrite(_ text: String, in note: URL) -> (text: String, count: Int) {
+        // A URL may percent-encode any subset of its characters.
+        if note != source, !text.contains("%") {
+            let folded = text.lowercased()
+            guard sourceNames.contains(where: { folded.contains($0) }) else { return (text, 0) }
+        }
         let originalFolder = note.deletingLastPathComponent()
         let newFolder = (note == source ? destination : note).deletingLastPathComponent()
         let result = NSMutableString(string: text)
