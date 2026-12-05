@@ -24,6 +24,38 @@ test("WebView2 receives ready and changes, and uses Ctrl-click for links", async
     .toEqual({ type: "link", url: "note:Draft", reveal: "true" });
 });
 
+test("WebView2 inserts dropped files at the original drop position", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.chrome ??= {};
+    window.chrome.webview = {
+      postMessage() {},
+      postMessageWithAdditionalObjects(message, files) {
+        window.dropped = { ...message, file: files[0].name };
+      }
+    };
+  });
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.setMode("source");
+    window.loadNote({ token: "drop", text: "Start\nEnd", focus: true });
+    const line = document.querySelector(".cm-line");
+    const { left, top, height } = line.getBoundingClientRect();
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["example"], "report.pdf", { type: "application/pdf" }));
+    line.dispatchEvent(new DragEvent("drop", {
+      bubbles: true, cancelable: true, dataTransfer: transfer, clientX: left + 1, clientY: top + height / 2
+    }));
+  });
+  expect(await page.evaluate(() => window.dropped)).toMatchObject({
+    type: "drop-files", token: "drop", file: "report.pdf"
+  });
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.evaluate(() => window.insertDroppedFiles("drop", window.dropped.id, [
+    { name: "report.pdf", path: "attachments/report.pdf", embed: true }
+  ]));
+  expect(await page.evaluate(() => window.noteSnapshot("drop"))).toBe("![report.pdf](attachments/report.pdf)Start\nEnd");
+});
+
 test("shows a missing wiki link without changing its click target", async ({ page }) => {
   await page.goto(pageURL);
   await page.evaluate(() => {

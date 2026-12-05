@@ -8,7 +8,9 @@ Edits save automatically. Press **Ctrl+S** to save immediately or **Ctrl+E** to 
 
 Type `[[` to autocomplete note paths and Obsidian aliases. Click links in Reading or Ctrl-click wiki links in Source. Links can open a note at a heading or block anchor, and following a missing wiki link creates the note. When you rename or move a note, MarkiNotes offers to update affected links and reports any notes it couldn’t check or update. It honors Obsidian’s `alwaysUpdateLinks` setting.
 
-Opening and embedding vault attachments and the terminal are planned for later phases.
+Use **Attach file**, paste an image or copied files, or drop files into an editable note. Files outside the vault are copied into its attachment folder. MarkiNotes honors Obsidian’s attachment folder and link format preferences. Images display inline, supported audio and video play in the note, and PDFs show a first-page preview. Open an attachment from its preview or Ctrl-click to reveal it in Explorer. Other file types are revealed in Explorer.
+
+Terminal support is planned for a later phase.
 
 ## Build and run
 

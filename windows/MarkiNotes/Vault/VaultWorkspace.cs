@@ -61,6 +61,7 @@ public sealed partial class MainWindow
     {
         vault?.Dispose();
         vault = next;
+        editor.ClearMedia();
         links = null;
         vaultFolders = [];
         if (editorReady) _ = editor.SetNoteNamesAsync([]);

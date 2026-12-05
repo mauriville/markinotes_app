@@ -10,6 +10,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <Compile Include="..\MarkiNotes\MarkdownFile.cs" Link="MarkdownFile.cs" />
     <Compile Include="..\MarkiNotes\Vault\VaultFolder.cs" Link="VaultFolder.cs" />
+    <Compile Include="..\MarkiNotes\Vault\VaultAttachments.cs" Link="VaultAttachments.cs" />
+    <Compile Include="..\MarkiNotes\Editor\MediaRange.cs" Link="MediaRange.cs" />
     <Compile Include="..\MarkiNotes\Vault\VaultLinks.cs" Link="VaultLinks.cs" />
     <Compile Include="..\MarkiNotes\Vault\LinkRewriter.cs" Link="LinkRewriter.cs" />
   </ItemGroup>

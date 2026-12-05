@@ -3,7 +3,7 @@ export const noteTag = /^#[\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*/u;
 export const noteComment = /^%%[\s\S]*?%%/;
 export const wikiLink = /^\[\[([^\]\n]+)\]\]/;
 export const fileEmbed = /^!\[\[([^|\]\n]+\.[^./|\]\s]+)(?:\|(\d{1,4})(?:x(\d{1,4}))?)?\]\]/i;
-export const imagePath = /\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp|tiff?)$/i;
+export const imagePath = /\.(?:png|jpe?g|webp|gif|svg|avif|heic|heif|bmp|ico|tiff?)$/i;
 export const footnoteRef = /^\[\^([\w-]+)\](?!:)/;
 
 const highlightDelimiter = { resolve: "Highlight", mark: "HighlightMark" };

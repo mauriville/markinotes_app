@@ -9,13 +9,18 @@ internal sealed class EditorHost(WebView2 view)
     private const string Host = "editor.markinotes.invalid";
     private const string Page = $"https://{Host}/index.html";
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly VaultMedia media = new();
 
     public event Action<string, string>? Changed;
-    public event Action<string>? LinkFollowed;
+    public event Action<string, bool>? LinkFollowed;
     public event Action<string, string, string>? LinkStatusRequested;
     public event Action<string>? ShortcutInvoked;
     public event Action<string, FormatStatus>? FormatChanged;
     public event Action<string, NoteStatus>? StatusChanged;
+    public event Action<string, string, string, bool>? AttachmentRequested;
+    public event Action<string>? FilesPasted;
+    public event Action<string, string, string[]>? FilesDropped;
+    public event Action<string, string, string, string>? ImagePasted;
 
     internal sealed record FormatStatus(string Paragraph, string[] Active, bool Table, bool DeleteRow, bool DeleteColumn);
     internal sealed record NoteStatus(int Words, int Characters, int Line, int Column);
@@ -36,6 +41,7 @@ internal sealed class EditorHost(WebView2 view)
         browser.FrameNavigationStarting += (_, args) => args.Cancel = true;
         browser.NewWindowRequested += (_, args) => args.Handled = true;
         browser.WebMessageReceived += Receive;
+        media.Attach(browser);
         browser.NavigationCompleted += (_, args) =>
         {
             if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
@@ -80,8 +86,19 @@ internal sealed class EditorHost(WebView2 view)
     public Task ResolveLinkStatusAsync(string token, string id, bool missing) =>
         CallAsync("resolveLinkStatus", token, id, missing);
     public Task ApplyFormatAsync(string token, string action) => CallAsync("applyFormat", token, action);
+    public void ClearMedia() => media.Clear();
+    public string MediaUrl(VaultFolder vault, FileInfo file, string mime) => media.Register(vault, file, mime);
+    public Task ResolveAttachmentAsync(string token, string id, object? details, bool image) =>
+        CallAsync(image ? "resolveImage" : "resolveAttachment", token, id, details);
+    public Task InsertImageAsync(string token, string id, string? path) => CallAsync("insertAttachment", token, id, path);
+    public Task InsertFilesAsync(string token, string? dropId, IEnumerable<VaultFolder.ImportedAttachment> files)
+    {
+        var items = files.Select(file => new { name = file.Name, path = file.Path, embed = file.Embed }).ToArray();
+        return dropId is null ? CallAsync("insertFiles", token, items, null) :
+            CallAsync("insertDroppedFiles", token, dropId, items);
+    }
 
-    private Task CallAsync(string function, params object[] arguments) =>
+    private Task CallAsync(string function, params object?[] arguments) =>
         view.ExecuteScriptAsync($"window.{function}(...{JsonSerializer.Serialize(arguments)})").AsTask();
 
     private void Receive(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -100,7 +117,7 @@ internal sealed class EditorHost(WebView2 view)
                 Changed?.Invoke(token, text);
                 break;
             case "link" when ReadString(message, "url") is { } target:
-                LinkFollowed?.Invoke(target);
+                LinkFollowed?.Invoke(target, ReadString(message, "reveal") == "true");
                 break;
             case "link-status" when ReadString(message, "token") is { } linkToken &&
                                     ReadString(message, "id") is { } id &&
@@ -118,6 +135,25 @@ internal sealed class EditorHost(WebView2 view)
                 break;
             case "shortcut" when ReadString(message, "action") is { } action:
                 ShortcutInvoked?.Invoke(action);
+                break;
+            case "image" or "attachment" when ReadString(message, "token") is { } attachmentToken &&
+                                               ReadString(message, "id") is { } attachmentId &&
+                                               ReadString(message, "url") is { } attachmentPath:
+                AttachmentRequested?.Invoke(attachmentToken, attachmentId, attachmentPath, ReadString(message, "type") == "image");
+                break;
+            case "paste-files" when ReadString(message, "token") is { } pasteToken:
+                FilesPasted?.Invoke(pasteToken);
+                break;
+            case "drop-files" when ReadString(message, "token") is { } dropToken &&
+                                   ReadString(message, "id") is { } dropId:
+                FilesDropped?.Invoke(dropToken, dropId,
+                    args.AdditionalObjects.OfType<Windows.Storage.StorageFile>().Select(file => file.Path).ToArray());
+                break;
+            case "paste-image" when ReadString(message, "token") is { } imageToken &&
+                                    ReadString(message, "id") is { } imageId &&
+                                    ReadString(message, "mime") is { } mime &&
+                                    ReadString(message, "data") is { } data:
+                ImagePasted?.Invoke(imageToken, imageId, mime, data);
                 break;
         }
 

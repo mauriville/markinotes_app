@@ -279,6 +279,19 @@ const bindings = [
 let nextAttachmentID = 0;
 const attachments = new Map();
 
+function sendDroppedFiles(files, position) {
+  const webview = window.chrome?.webview;
+  if (!files?.length || !webview?.postMessageWithAdditionalObjects) return false;
+  const id = String(nextAttachmentID++);
+  try {
+    webview.postMessageWithAdditionalObjects({ type: "drop-files", token: noteToken, id }, files);
+  } catch {
+    return false;
+  }
+  attachments.set(id, { from: position, to: position });
+  return true;
+}
+
 function sendPastedImage(files, range) {
   const file = [...(files ?? [])].find(
     ({ type, size }) => /^image\/(png|jpeg|gif|webp)$/.test(type) && size < 15_000_000
@@ -365,8 +378,10 @@ const extensions = [
       return false;
     },
     drop(event, view) {
-      const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
-      if (position === null || !sendPastedImage(event.dataTransfer?.files, { from: position, to: position })) return false;
+      const position = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+      if (position === null) return false;
+      const files = event.dataTransfer?.files;
+      if (!sendDroppedFiles(files, position) && !sendPastedImage(files, { from: position, to: position })) return false;
       view.dispatch({ selection: { anchor: position } });
       view.focus();
       return true;
@@ -377,7 +392,12 @@ const extensions = [
         post({ type: "paste-files", token: noteToken });
         return true;
       }
-      return sendPastedImage(event.clipboardData?.files, view.state.selection.main);
+      if (sendPastedImage(files, view.state.selection.main)) return true;
+      if (window.chrome?.webview && (files.length || event.clipboardData?.types.length === 0)) {
+        post({ type: "paste-files", token: noteToken });
+        return true;
+      }
+      return false;
     }
   }),
   Prec.highest(keymap.of(bindings)),
@@ -423,6 +443,16 @@ window.insertFiles = (token, files, position) => {
     changes: { from: anchor, insert: source },
     selection: { anchor: anchor + source.length }
   });
+  view.focus();
+};
+
+window.insertDroppedFiles = (token, id, files) => {
+  if (token !== noteToken) return;
+  const range = attachments.get(id);
+  attachments.delete(id);
+  if (!range || !files.length || editor.hidden) return;
+  const source = files.map(attachmentMarkdown).join("\n");
+  view.dispatch({ changes: { ...range, insert: source }, selection: { anchor: range.from + source.length } });
   view.focus();
 };
 
@@ -574,14 +604,14 @@ window.resolveAttachment = (token, id, details) => {
     const open = document.createElement("a");
     open.href = card.dataset.attachmentPath;
     open.textContent = details.name;
-  open.title = usesControlClick()
-    ? "Open attachment (Ctrl-click to reveal in Explorer)"
-    : "Open attachment (⌘-click to reveal in Finder)";
+    open.title = usesControlClick()
+      ? "Open attachment (Ctrl-click to reveal in Explorer)"
+      : "Open attachment (⌘-click to reveal in Finder)";
     meta.append(open, ` · ${details.size}`);
     const reveal = document.createElement("a");
     reveal.href = open.href;
     reveal.dataset.revealAttachment = "true";
-    reveal.textContent = "Reveal in Finder";
+    reveal.textContent = usesControlClick() ? "Reveal in Explorer" : "Reveal in Finder";
     meta.append(reveal);
     card.replaceChildren(meta);
     if (details.source && /^(?:audio|video)\//.test(details.mime)) {

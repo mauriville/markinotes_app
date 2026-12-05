@@ -171,7 +171,7 @@
                             <Button.Flyout><MenuFlyout x:Name="DiagramMenu" Opening="DiagramMenuOpening" /></Button.Flyout>
                         </Button>
                         <Border Style="{StaticResource ToolbarSeparator}" />
-                        <Button Style="{StaticResource ToolbarButton}" IsEnabled="False"
+                        <Button x:Name="AttachButton" Style="{StaticResource ToolbarButton}" IsEnabled="False" Click="AttachClicked"
                                 AutomationProperties.Name="Attach file" ToolTipService.ToolTip="Attach file">
                             <FontIcon Glyph="&#xE723;" FontSize="16" />
                         </Button>

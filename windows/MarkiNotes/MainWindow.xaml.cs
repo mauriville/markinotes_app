@@ -37,8 +37,9 @@ public sealed partial class MainWindow : Window
             ScheduleAutosave();
             UpdateControls();
         };
-        editor.LinkFollowed += async target => await RunWorkspaceActionAsync(() => FollowLinkAsync(target));
+        editor.LinkFollowed += async (target, reveal) => await RunWorkspaceActionAsync(() => FollowLinkAsync(target, reveal));
         editor.LinkStatusRequested += LinkStatusRequested;
+        InitializeAttachments();
         InitializeEditorControls();
         InitializeWorkspaceLayout();
         AppWindow.Closing += WindowClosing;

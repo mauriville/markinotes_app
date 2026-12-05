@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 namespace MarkiNotes;
 
-internal sealed class VaultFolder : IDisposable
+internal sealed partial class VaultFolder : IDisposable
 {
     private readonly FileSystemWatcher? watcher;
     private int refresh = 1;
@@ -174,13 +174,17 @@ internal sealed class VaultFolder : IDisposable
         return path;
     }
 
-    public void VerifyNotePath(string path)
+    public void VerifyNotePath(string path) => VerifyVaultFile(path);
+
+    public void VerifyVaultFile(string path)
     {
         var relative = Path.GetRelativePath(Root, path).Replace('\\', '/');
         var index = relative.LastIndexOf('/');
         CheckedFolder(index < 0 ? null : relative[..index]);
-        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) && new FileInfo(path).LinkTarget is not null)
-            throw new IOException("Cannot open a linked note outside the vault.");
+        var attributes = File.GetAttributes(path);
+        if (attributes.HasFlag(FileAttributes.Directory) ||
+            (attributes.HasFlag(FileAttributes.ReparsePoint) && new FileInfo(path).LinkTarget is not null))
+            throw new IOException("The path does not point to a regular vault file.");
     }
 
     public string Excerpt(Entry entry, string? edited)
@@ -271,7 +275,8 @@ internal sealed class VaultFolder : IDisposable
     internal sealed record Snapshot(IReadOnlyList<string> Folders, IReadOnlyList<Entry> Notes, IReadOnlyList<string> Assets);
 
     private sealed record Settings(string? NewFileLocation = null, string? NewFileFolderPath = null,
-        string[]? UserIgnoreFilters = null, bool? AlwaysUpdateLinks = null, string? TrashOption = null)
+        string[]? UserIgnoreFilters = null, bool? AlwaysUpdateLinks = null, string? TrashOption = null,
+        string? AttachmentFolderPath = null, bool? UseMarkdownLinks = null, string? NewLinkFormat = null)
     {
         public bool Excludes(string path)
         {

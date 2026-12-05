@@ -33,6 +33,10 @@ internal sealed class VaultLinks
     public string Relative(string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
     public bool IsNote(string path) => noteAliases.ContainsKey(path);
 
+    public VaultLinks WithAttachments(IEnumerable<string> paths) => new(root, noteAliases, assets.Concat(paths).Distinct(Paths));
+    public bool CanUseShortAttachmentName(string path) =>
+        names[Path.GetFileName(path)].All(match => Paths.Equals(match, path));
+
     public string? Resolve(string path, bool wiki, string folder)
     {
         if (path.Length == 0 || path.StartsWith("//") || path.IndexOfAny(['\\', ':', '\0']) >= 0) return null;

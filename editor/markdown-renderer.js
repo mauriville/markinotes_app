@@ -45,7 +45,7 @@ renderer.renderer.rules.image = (tokens, index) => {
   const address = escape(source);
   const size = /\|(\d{1,4})(?:x(\d{1,4}))?$/i.exec(token.content);
   const alt = size ? token.content.slice(0, size.index) : token.content;
-  if (/\.(?:pdf|mp3|m4a|wav|ogg|flac|aac|mp4|m4v|mov|webm)(?:#.*)?$/i.test(source)) {
+  if (/\.(?:pdf|mp3|m4a|wav|ogg|oga|opus|flac|aac|mp4|m4v|mov|webm|ogv)(?:#.*)?$/i.test(source)) {
     return `<span class="attachment-embed" data-attachment-path="${address}">${escape(alt)}</span>`;
   }
   return `<img data-image-path="${address}" alt="${escape(alt)}"${dimensions(size?.[1], size?.[2])}>`;

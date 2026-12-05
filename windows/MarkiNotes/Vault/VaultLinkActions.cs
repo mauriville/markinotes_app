@@ -5,7 +5,7 @@ namespace MarkiNotes;
 
 public sealed partial class MainWindow
 {
-    private async Task FollowLinkAsync(string target)
+    private async Task FollowLinkAsync(string target, bool reveal)
     {
         if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto")
         {
@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         {
             if (!index.IsNote(destination))
             {
-                ShowError(new IOException("Opening vault attachments is planned for a later update."));
+                OpenAttachment(current, destination, reveal);
                 return;
             }
             if (!SamePath(destination, opened.Path) && !await ConfirmChangesAsync()) return;
