@@ -28,7 +28,11 @@ final class VaultSearchTests: XCTestCase {
 
         let note = try XCTUnwrap(vault.notes.first(where: { $0.title == "Second" }))
         vault.select(note.url)
+        let request = vault.searchRequest
+        vault.edit("Unrelated edits", token: vault.editorToken)
+        XCTAssertEqual(vault.searchRequest, request)
         vault.edit("New phrase in memory", token: vault.editorToken)
+        XCTAssertNotEqual(vault.searchRequest, request)
         await vault.updateSearch(vault.searchRequest)
         XCTAssertEqual(vault.visibleNotes.map(\.title), ["Second"])
         XCTAssertEqual(try String(contentsOf: second, encoding: .utf8), "Other content")

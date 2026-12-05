@@ -2,14 +2,14 @@ import Foundation
 
 struct VaultSearch: Equatable, Sendable {
     let root: URL?
-    let notes: [Note]
+    let notesRevision: UInt64
     let folder: URL?
     let query: String
     let pins: Set<String>
     let selected: URL?
-    let selectedText: String
+    let selectedMatches: Bool
 
-    func results(using cache: SearchTextCache) -> [Note] {
+    func results(in notes: [Note], using cache: SearchTextCache) -> [Note] {
         guard let root else { return [] }
         let pinnedPaths = Set(pins.map { root.appendingPathComponent($0).path })
         var matches: [Note] = []
@@ -19,8 +19,9 @@ struct VaultSearch: Equatable, Sendable {
             if query.isEmpty || note.title.localizedCaseInsensitiveContains(query) {
                 matches.append(note)
             } else if !note.downloading {
-                let contents = note.url == selected ? selectedText : cache.contents(of: note)
-                if contents.localizedCaseInsensitiveContains(query) { matches.append(note) }
+                let matchesBody = note.url == selected
+                    ? selectedMatches : cache.contents(of: note).localizedCaseInsensitiveContains(query)
+                if matchesBody { matches.append(note) }
             }
         }
         return matches.sorted {

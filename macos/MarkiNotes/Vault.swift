@@ -19,7 +19,10 @@ final class Vault {
     private let defaults: UserDefaults
     private(set) var root: URL?
     private(set) var folders: [URL] = []
-    private(set) var notes: [Note] = []
+    private(set) var notes: [Note] = [] {
+        didSet { notesRevision &+= 1 }
+    }
+    private var notesRevision: UInt64 = 0
     private(set) var noteLinkNames: [String] = []
     private var linkAliases: [String: [URL]] = [:]
     private var attachmentURLs: [URL] = []
@@ -92,16 +95,19 @@ final class Vault {
     }
 
     var searchRequest: VaultSearch {
-        VaultSearch(root: root, notes: notes, folder: folder, query: query, pins: pins,
-                    selected: query.isEmpty ? nil : selected, selectedText: query.isEmpty ? "" : text)
+        VaultSearch(root: root, notesRevision: notesRevision, folder: folder, query: query, pins: pins,
+                    selected: query.isEmpty ? nil : selected,
+                    selectedMatches: !query.isEmpty && text.localizedCaseInsensitiveContains(query))
     }
 
     func updateSearch(_ request: VaultSearch) async {
         if !request.query.isEmpty {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
         }
+        guard !Task.isCancelled, request == searchRequest else { return }
+        let snapshot = notes
         let cache = searchCache
-        let worker = Task.detached(priority: .userInitiated) { request.results(using: cache) }
+        let worker = Task.detached(priority: .userInitiated) { request.results(in: snapshot, using: cache) }
         let result = await withTaskCancellationHandler {
             await worker.value
         } onCancel: {
