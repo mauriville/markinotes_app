@@ -40,6 +40,8 @@ final class Vault {
     private var saveTask: Task<Void, Never>?
     private var initialScan: Task<Void, Never>?
     private var lastSave: (url: URL, path: String, date: Date)?
+    private let searchCache = SearchTextCache()
+    private(set) var visibleNotes: [Note] = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -77,6 +79,7 @@ final class Vault {
         folder = nil
         query = ""
         notes = []
+        visibleNotes = []
         attachmentURLs = []
         folders = []
         pins = []
@@ -85,19 +88,24 @@ final class Vault {
         defaults.set("", forKey: "openVault")
     }
 
-    var visibleNotes: [Note] {
-        notes.filter { note in
-            guard folder == nil || note.folder == folder else { return false }
-            guard !query.isEmpty else { return true }
-            return note.title.localizedCaseInsensitiveContains(query)
-                || (!note.downloading &&
-                    (note.url == selected ? text : (try? String(contentsOf: note.url, encoding: .utf8)) ?? "")
-                        .localizedCaseInsensitiveContains(query))
-        }.sorted {
-            if isPinned($0.url) != isPinned($1.url) { return isPinned($0.url) }
-            if $0.modified != $1.modified { return $0.modified > $1.modified }
-            return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+    var searchRequest: VaultSearch {
+        VaultSearch(root: root, notes: notes, folder: folder, query: query, pins: pins,
+                    selected: query.isEmpty ? nil : selected, selectedText: query.isEmpty ? "" : text)
+    }
+
+    func updateSearch(_ request: VaultSearch) async {
+        if !request.query.isEmpty {
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
         }
+        let cache = searchCache
+        let worker = Task.detached(priority: .userInitiated) { request.results(using: cache) }
+        let result = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        guard !Task.isCancelled, request == searchRequest else { return }
+        visibleNotes = result
     }
 
     func chooseVault(create: Bool) {
@@ -138,6 +146,7 @@ final class Vault {
             query = ""
             resetEditor()
             notes = []
+            visibleNotes = []
             folders = []
             attachmentURLs = []
             recents.removeAll { $0.path == url.path }

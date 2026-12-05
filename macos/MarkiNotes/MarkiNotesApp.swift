@@ -208,8 +208,10 @@ struct Workspace: View {
     }
 
     private var notesRows: some View {
-        List(selection: Binding(get: { vault.selected }, set: vault.select)) {
-            ForEach(vault.visibleNotes) { note in
+        let request = vault.searchRequest
+        let notes = vault.visibleNotes
+        return List(selection: Binding(get: { vault.selected }, set: vault.select)) {
+            ForEach(notes) { note in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(note.title).fontWeight(.semibold).lineLimit(1)
@@ -224,11 +226,12 @@ struct Workspace: View {
             }
         }
         .overlay {
-            if vault.visibleNotes.isEmpty {
+            if notes.isEmpty {
                 Text(vault.query.isEmpty ? "No notes here yet" : "No matching notes")
                     .foregroundStyle(.secondary).allowsHitTesting(false)
             }
         }
+        .task(id: request) { await vault.updateSearch(request) }
     }
 
     @ViewBuilder
