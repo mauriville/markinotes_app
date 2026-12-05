@@ -102,11 +102,12 @@ public sealed partial class MainWindow
 
         // Recheck the destination after the prompt, before writing any files.
         var target = current.NoteDestination(RelativeFolder(current, destination), Path.GetFileName(destination));
-        var updatedLinks = await Task.Run(() =>
+        var (updatedLinks, updatedNotes) = await Task.Run(() =>
         {
             current.VerifyNotePath(source);
             plan.Source.MoveTo(target);
             var count = 0;
+            var notes = 0;
             foreach (var update in plan.Updates)
             {
                 if (!rewrite) break;
@@ -116,11 +117,12 @@ public sealed partial class MainWindow
                     update.File.Text = update.Text;
                     update.File.Save();
                     count += update.Count;
+                    notes++;
                 }
                 catch (IOException) { plan.Skipped.Add(update.File.Path); }
                 catch (UnauthorizedAccessException) { plan.Skipped.Add(update.File.Path); }
             }
-            return count;
+            return (count, notes);
         });
 
         var oldRelative = Relative(current, source);
@@ -139,11 +141,7 @@ public sealed partial class MainWindow
             ShowError(new IOException("The note moved, but these notes could not be checked or updated: " +
                 string.Join(", ", plan.Skipped.Select(path => Relative(current, path)))));
         else if (updatedLinks != 0)
-        {
-            Notice.Severity = InfoBarSeverity.Success;
-            Notice.Message = $"Updated {updatedLinks} {(updatedLinks == 1 ? "link" : "links")}.";
-            Notice.IsOpen = true;
-        }
+            ShowLinkSummary(updatedLinks, updatedNotes);
     }
 
     private static RelocationPlan PrepareRelocation(VaultFolder vault, string source, string destination)

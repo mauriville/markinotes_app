@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using MarkiNotes.Editor;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -11,6 +13,10 @@ public sealed partial class MainWindow
 {
     private EditorHost.FormatStatus formatting = new("body", [], false, false, false);
     private EditorHost.NoteStatus metrics = new(0, 0, 1, 1);
+    private DispatcherQueueTimer? linkSummaryTimer;
+    private string? shownConflictToken;
+    private string? displayedPath;
+    private double pathBudget;
     private string CurrentMode => preferences.EditorMode;
 
     private void InitializeEditorControls()
@@ -33,7 +39,13 @@ public sealed partial class MainWindow
             metrics = value;
             UpdateEditorControls();
         };
-        EditorStatus.SizeChanged += (_, _) => UpdateStatusCounts();
+        EditorStatus.SizeChanged += (_, _) => UpdateStatusPath();
+        StatusItems.SizeChanged += (_, _) => UpdateStatusCounts();
+        linkSummaryTimer = DispatcherQueue.CreateTimer();
+        linkSummaryTimer.IsRepeating = false;
+        linkSummaryTimer.Interval = TimeSpan.FromSeconds(5);
+        linkSummaryTimer.Tick += (_, _) => ClearLinkSummary();
+        Closed += (_, _) => linkSummaryTimer.Stop();
         ResetEditorStatus();
     }
 
@@ -41,6 +53,7 @@ public sealed partial class MainWindow
     {
         formatting = new("body", [], false, false, false);
         metrics = new(0, 0, 1, 1);
+        ClearLinkSummary();
     }
 
     private async void ModeChanged(object sender, RoutedEventArgs args)
@@ -78,9 +91,24 @@ public sealed partial class MainWindow
         ComposeButton.IsEnabled = NewFolderButton.IsEnabled = !busy && vault is not null;
         EditorStatus.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
         ConflictButton.Visibility = diskConflict ? Visibility.Visible : Visibility.Collapsed;
-        Status.Text = diskConflict ? "Conflict" : note?.Dirty == true ? "Editing" : "Saved";
-        NotePath.Text = note is null || vault is null ? "" : Relative(vault, note.Path);
-        ToolTipService.SetToolTip(PathButton, NotePath.Text);
+        Status.Visibility = diskConflict ? Visibility.Collapsed : Visibility.Visible;
+        Status.Text = note?.Dirty == true ? "Editing" : "Saved";
+        if (diskConflict)
+        {
+            ClearLinkSummary();
+            if (!busy && !closing && note is { } opened && shownConflictToken != opened.Token)
+            {
+                shownConflictToken = opened.Token;
+                DispatcherQueue.TryEnqueue(async () =>
+                {
+                    if (busy) shownConflictToken = null;
+                    else if (diskConflict && !closing && ReferenceEquals(note, opened))
+                        await RunWorkspaceActionAsync(ResolveConflictAsync);
+                });
+            }
+        }
+        else shownConflictToken = null;
+        UpdateStatusPath();
         InsertTable.Visibility = formatting.Table ? Visibility.Collapsed : Visibility.Visible;
         TableActions.Visibility = formatting.Table ? Visibility.Visible : Visibility.Collapsed;
         UpdateStatusCounts();
@@ -90,11 +118,63 @@ public sealed partial class MainWindow
     {
         var position = CurrentMode == "reading" ? $"{Math.Max(1, (metrics.Words + 219) / 220)} min read"
             : $"Ln {metrics.Line}, Col {metrics.Column}";
-        EditorCounts.Text = EditorStatus.ActualWidth >= 610
-            ? $"{metrics.Words:N0} words · {metrics.Characters:N0} chars · {position}"
-            : position;
-        EditorCounts.Visibility = diskConflict || EditorStatus.ActualWidth < 375
-            ? Visibility.Collapsed : Visibility.Visible;
+        EditorCounts.Text = $"{metrics.Words:N0} words  {metrics.Characters:N0} chars";
+        EditorPosition.Text = position;
+        EditorCounts.Visibility = !diskConflict && StatusItems.ActualWidth >= 290 ? Visibility.Visible : Visibility.Collapsed;
+        EditorPosition.Visibility = !diskConflict && StatusItems.ActualWidth >= 150 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateStatusPath()
+    {
+        if (note is null || vault is null || EditorStatus.ActualWidth == 0) return;
+        var path = Relative(vault, note.Path);
+        var width = Math.Clamp(Math.Floor(EditorStatus.ActualWidth * 0.32), 48, 200);
+        if (displayedPath == path && pathBudget == width) return;
+        displayedPath = path;
+        pathBudget = width;
+        ToolTipService.SetToolTip(PathButton, path);
+
+        if (Fits(path)) return;
+        var name = Path.GetFileName(path);
+        var firstSlash = path.IndexOf('/');
+        if (firstSlash >= 0 && (Fits($"{path[..firstSlash]}/…/{name}") || Fits($"…/{name}"))) return;
+        if (Fits(name)) return;
+
+        var elements = StringInfo.ParseCombiningCharacters(name);
+        for (var count = elements.Length - 1; count > 1; count--)
+        {
+            var front = count / 2;
+            if (Fits($"{name[..elements[front]]}…{name[elements[elements.Length - count + front]..]}")) return;
+        }
+        NotePath.Text = "…";
+        PathButton.Width = 48;
+
+        bool Fits(string candidate)
+        {
+            NotePath.Text = candidate;
+            NotePath.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var needed = Math.Ceiling(NotePath.DesiredSize.Width) + 24;
+            if (needed > width) return false;
+            PathButton.Width = Math.Max(48, needed);
+            return true;
+        }
+    }
+
+    private void ShowLinkSummary(int links, int notes)
+    {
+        LinkSummary.Text = $"Updated {links} {(links == 1 ? "link" : "links")} in {notes} {(notes == 1 ? "note" : "notes")}";
+        ToolTipService.SetToolTip(LinkSummary, LinkSummary.Text);
+        LinkSummary.Visibility = Visibility.Visible;
+        SaveStatus.Visibility = Visibility.Collapsed;
+        linkSummaryTimer?.Stop();
+        linkSummaryTimer?.Start();
+    }
+
+    private void ClearLinkSummary()
+    {
+        linkSummaryTimer?.Stop();
+        LinkSummary.Visibility = Visibility.Collapsed;
+        SaveStatus.Visibility = Visibility.Visible;
     }
 
     private void FormatMenuOpening(object sender, object args)

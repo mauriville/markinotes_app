@@ -4,7 +4,7 @@ The Windows 11 app opens local Markdown vaults using the shared editor in WebVie
 
 Choose **Open vault…** to open an existing folder, or **Create vault…** to create one inside a folder you select. Search note names and contents in the title bar. Use the notes list’s right-click menu to pin, rename, move, or trash a note. The **Vaults** menu lists recent vaults, and MarkiNotes reopens the last vault on startup. In Obsidian vaults, it honors the new-note location, ignore filters, and local trash preference.
 
-Edits save automatically. Press **Ctrl+S** to save immediately or **Ctrl+E** to toggle Reading. If your edits conflict with a disk change, use **Resolve…** in the status bar to reload from disk or save a recovered copy.
+Edits save automatically. Press **Ctrl+S** to save immediately or **Ctrl+E** to toggle Reading. If your edits conflict with a disk change, MarkiNotes offers to reload from disk or save a recovered copy. Click **Conflict** in the status bar to reopen the dialog.
 
 Type `[[` to autocomplete note paths and Obsidian aliases. Click links in Reading or Ctrl-click wiki links in Source. Links can open a note at a heading or block anchor, and following a missing wiki link creates the note. When you rename or move a note, MarkiNotes offers to update affected links and reports any notes it couldn’t check or update. It honors Obsidian’s `alwaysUpdateLinks` setting.
 

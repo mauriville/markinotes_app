@@ -288,6 +288,7 @@ public sealed partial class MainWindow
     private async Task ResolveConflictAsync()
     {
         if (note is not { } opened) return;
+        shownConflictToken = opened.Token;
         var dialog = new ContentDialog
         {
             XamlRoot = Workspace.XamlRoot,
