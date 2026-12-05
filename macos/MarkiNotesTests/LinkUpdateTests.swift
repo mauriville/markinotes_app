@@ -86,7 +86,7 @@ final class LinkUpdateTests: XCTestCase {
     }
 
     @MainActor
-    func testRelocationChoicesAndConcurrentChange() throws {
+    func testRelocationChoicesAndConcurrentChange() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let suite = "MarkiNotesTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -103,15 +103,15 @@ final class LinkUpdateTests: XCTestCase {
         let vault = Vault(defaults: defaults)
         vault.open(folder, background: false)
         let original = try XCTUnwrap(vault.notes.first { $0.title == "Old" }?.url)
-        vault.relocate(original, to: destination) { _, _ in .cancel }
+        await vault.relocate(original, to: destination) { _, _ in .cancel }
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-        vault.relocate(original, to: destination) { _, _ in .skip }
+        await vault.relocate(original, to: destination) { _, _ in .skip }
         XCTAssertEqual(try String(contentsOf: link, encoding: .utf8), "[[Old]]")
         XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
 
         try Data("[[New]]".utf8).write(to: link)
         let renamed = try XCTUnwrap(vault.notes.first { $0.title == "New" }?.url)
-        vault.relocate(renamed, to: source) { _, _ in
+        await vault.relocate(renamed, to: source) { _, _ in
             try? Data("Changed elsewhere".utf8).write(to: link)
             return .update
         }
@@ -125,7 +125,7 @@ final class LinkUpdateTests: XCTestCase {
         let restored = try XCTUnwrap(vault.notes.first { $0.title == "Old" }?.url)
         vault.select(restored)
         vault.edit("Unsaved self-link: [[Old]]", token: vault.editorToken)
-        vault.relocate(restored, to: destination) { _, _ in
+        await vault.relocate(restored, to: destination) { _, _ in
             XCTFail("Automatic updates should not prompt")
             return .cancel
         }
@@ -133,6 +133,16 @@ final class LinkUpdateTests: XCTestCase {
         XCTAssertEqual(vault.text, "Unsaved self-link: [[New]]")
         XCTAssertEqual(vault.externalPreviousURL, restored)
         XCTAssertEqual(vault.linkUpdateStatus, "Updated 2 links in 2 notes")
+
+        try FileManager.default.removeItem(at: config.appendingPathComponent("app.json"))
+        let moved = try XCTUnwrap(vault.selected)
+        await vault.relocate(moved, to: source) { _, _ in
+            vault.edit("Newer edit: [[New]]", token: vault.editorToken)
+            return .update
+        }
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Newer edit: [[New]]")
+        XCTAssertEqual(vault.text, "Newer edit: [[New]]")
+        XCTAssertTrue(vault.error?.contains("Old.md") == true)
     }
 
     func testRenameRewritesPartiallyEncodedLink() {

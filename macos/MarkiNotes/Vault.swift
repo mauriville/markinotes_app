@@ -33,6 +33,9 @@ final class Vault {
     private(set) var externalBase: String?
     private(set) var externalPreviousURL: URL?
     private(set) var linkUpdateStatus: String?
+    private(set) var isRelocating = false
+    private(set) var isCheckingLinks = false
+    private var vaultSession = UUID()
     private var watcher: VaultWatcher?
     var needsPolling: Bool { root != nil && initialScan == nil && (watcher == nil || notes.contains(where: \.downloading)) }
     private(set) var pins: Set<String> = []
@@ -44,9 +47,14 @@ final class Vault {
     private(set) var dirty = false
     private var saveTask: Task<Void, Never>?
     private var initialScan: Task<Void, Never>?
+    #if DEBUG
+    private(set) var scansStarted = 0
+    #endif
     private var lastSave: (url: URL, path: String, date: Date)?
     private let searchCache = SearchTextCache()
     private(set) var visibleNotes: [Note] = []
+    private var displayedSearch: VaultSearch?
+    private var isOpeningVault = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -81,15 +89,19 @@ final class Vault {
         watcher = nil
         lastSave = nil
         root = nil
+        vaultSession = UUID()
         folder = nil
         query = ""
         notes = []
         rebuildLinkNames()
         visibleNotes = []
+        displayedSearch = nil
+        isOpeningVault = false
         attachmentURLs = []
         folders = []
         pins = []
         linkUpdateStatus = nil
+        isCheckingLinks = false
         resetEditor()
         defaults.set("", forKey: "openVault")
     }
@@ -98,6 +110,10 @@ final class Vault {
         VaultSearch(root: root, notesRevision: notesRevision, folder: folder, query: query, pins: pins,
                     selected: query.isEmpty ? nil : selected,
                     selectedMatches: !query.isEmpty && text.localizedCaseInsensitiveContains(query))
+    }
+
+    var showsEmptySearchState: Bool {
+        !isOpeningVault && visibleNotes.isEmpty && displayedSearch == searchRequest
     }
 
     func updateSearch(_ request: VaultSearch) async {
@@ -115,6 +131,7 @@ final class Vault {
         }
         guard !Task.isCancelled, request == searchRequest else { return }
         visibleNotes = result
+        displayedSearch = request
     }
 
     func chooseVault(create: Bool) {
@@ -149,14 +166,18 @@ final class Vault {
             lastSave = nil
             let url = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
             root = url
+            vaultSession = UUID()
             defaults.set(url.path, forKey: "openVault")
             folder = nil
             linkUpdateStatus = nil
+            isCheckingLinks = false
             query = ""
             resetEditor()
             notes = []
             rebuildLinkNames()
             visibleNotes = []
+            displayedSearch = nil
+            isOpeningVault = background
             folders = []
             attachmentURLs = []
             recents.removeAll { $0.path == url.path }
@@ -167,7 +188,13 @@ final class Vault {
             watcher = VaultWatcher(root: url) { [weak self] events in
                 guard let self, self.root == url else { return }
                 if let save = self.lastSave,
-                   events.allSatisfy({ $0.ownFileEvent && $0.path == save.path }),
+                   events.allSatisfy({ event in
+                       guard event.ownFileEvent else { return false }
+                       if event.path == save.url.path || event.path == save.path { return true }
+                       // Foundation's atomic write can report a sibling staging file.
+                       return (event.path.hasPrefix(save.url.path + ".sb-") || event.path.hasPrefix(save.path + ".sb-"))
+                           && !self.files.fileExists(atPath: event.path)
+                   }),
                    (try? URL(fileURLWithPath: save.url.path)
                     .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) == save.date {
                     self.lastSave = nil
@@ -192,6 +219,9 @@ final class Vault {
             if debounce {
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             }
+            #if DEBUG
+            scansStarted += 1
+            #endif
             let worker = Task.detached(priority: .utility) { Self.scan(root: root, known: known) }
             let snapshot = await withTaskCancellationHandler {
                 await worker.value
@@ -284,6 +314,7 @@ final class Vault {
     }
 
     private func apply(_ snapshot: Snapshot?) {
+        isOpeningVault = false
         guard let snapshot else { return }
         attachmentURLs = snapshot.attachments
         let sortedFolders = snapshot.folders
@@ -297,6 +328,10 @@ final class Vault {
             if linksChanged { rebuildLinkNames() }
         }
         if let folder, !folders.contains(folder) { self.folder = nil }
+        reconcileSelectedNote()
+    }
+
+    private func reconcileSelectedNote() {
         guard let selected else { return }
         if let data = try? Data(contentsOf: selected) {
             guard data != savedData else { return }
@@ -360,7 +395,12 @@ final class Vault {
             let file = URL(fileURLWithPath: selected.path)
             let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 ?? .distantPast
-            lastSave = (file, file.resolvingSymlinksInPath().path, date)
+            if let physical = realpath(file.path, nil) {
+                lastSave = (file, String(cString: physical), date)
+                free(physical)
+            } else {
+                lastSave = (file, file.path, date)
+            }
             if let index = notes.firstIndex(where: { $0.url.path == selected.path }) {
                 let updated = Self.makeNote(url: notes[index].url, date: date, text: text)
                 let aliasesChanged = updated.aliases != notes[index].aliases
@@ -385,6 +425,7 @@ final class Vault {
                 try data.write(to: copy, options: .withoutOverwriting)
                 load(copy, data: data, text: text)
                 insertNote(copy, text: text)
+                rebuildLinkNames()
             } else {
                 resetEditor()
                 select(selected)
@@ -404,6 +445,7 @@ final class Vault {
             query = ""
             insertFolder(destination)
             insertNote(url, text: "")
+            rebuildLinkNames()
             select(url)
             scheduleScan(debounce: true)
         }
@@ -420,13 +462,14 @@ final class Vault {
     }
 
     func rename(_ url: URL) {
+        guard !isRelocating else { return }
         guard let name = prompt("Rename Note", defaultValue: url.deletingPathExtension().lastPathComponent) else { return }
         let filename = name.lowercased().hasSuffix(".md") ? name : "\(name).md"
-        relocate(url, to: url.deletingLastPathComponent().appendingPathComponent(filename))
+        Task { await relocate(url, to: url.deletingLastPathComponent().appendingPathComponent(filename)) }
     }
 
     func move(_ url: URL, into destination: URL) {
-        relocate(url, to: destination.appendingPathComponent(url.lastPathComponent))
+        Task { await relocate(url, to: destination.appendingPathComponent(url.lastPathComponent)) }
     }
 
     func trash(_ url: URL) {
@@ -461,14 +504,13 @@ final class Vault {
             let index = notes.firstIndex { $0.url.path > url.path } ?? notes.endIndex
             notes.insert(note, at: index)
         }
-        rebuildLinkNames()
     }
 
     @discardableResult
     private func insertFolder(_ url: URL) -> Bool {
         guard let root, isIndexable(url, under: root) else { return false }
         var pending: [URL] = []
-        var directory = url
+        var directory = url.standardizedFileURL
         while directory.path != root.path, !folders.contains(where: { $0.path == directory.path }) {
             pending.append(directory)
             directory.deleteLastPathComponent()
@@ -480,14 +522,14 @@ final class Vault {
     }
 
     private func isIndexable(_ url: URL, under root: URL) -> Bool {
-        let path = url.standardizedFileURL.pathComponents
-        guard path.starts(with: root.pathComponents), VaultLinks.contains(url, in: root) else { return false }
+        let file = url.standardizedFileURL
+        guard file.pathComponents.starts(with: root.pathComponents), VaultLinks.contains(file, in: root) else { return false }
         let settings = VaultLinkSettings.read(from: root)
-        var directory = url
+        var directory = file
         while directory.path != root.path {
             let values = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isPackageKey])
             if directory.lastPathComponent.hasPrefix(".") || settings.excludes(relative(directory))
-                || values?.isSymbolicLink == true || (directory != url && values?.isPackage == true) { return false }
+                || values?.isSymbolicLink == true || (directory != file && values?.isPackage == true) { return false }
             directory.deleteLastPathComponent()
         }
         return true
@@ -720,15 +762,19 @@ final class Vault {
     }
 
     private func rebuildLinkNames() {
-        let index = Dictionary(grouping: notes.flatMap { note in
-            Set(note.aliases.map { "\($0.lowercased()).md" }).map { ($0, note.url) }
-        }, by: { $0.0 }).mapValues { $0.map(\.1) }
+        let index = Self.aliasIndex(notes)
         linkAliases = index
         let paths = notes.map { relative($0.url.deletingPathExtension()) }
         let aliases = notes.flatMap(\.aliases).filter {
             !$0.contains(where: { "#|[]/".contains($0) }) && index["\($0.lowercased()).md"]?.count == 1
         }
         noteLinkNames = Array(Set(paths + aliases)).sorted()
+    }
+
+    nonisolated private static func aliasIndex(_ notes: [Note]) -> [String: [URL]] {
+        Dictionary(grouping: notes.flatMap { note in
+            Set(note.aliases.map { "\($0.lowercased()).md" }).map { ($0, note.url) }
+        }, by: { $0.0 }).mapValues { $0.map(\.1) }
     }
 
     func togglePin(_ url: URL) {
@@ -741,35 +787,79 @@ final class Vault {
 
     enum LinkUpdateChoice { case update, skip, cancel }
 
-    private struct LinkUpdate {
+    private struct LinkUpdate: Sendable {
         let note: URL
         let original: Data
         let rewritten: String
         let count: Int
     }
 
-    func relocate(_ url: URL, to destination: URL,
-                  choose: ((Int, Int) -> LinkUpdateChoice)? = nil) {
-        guard let root, url.path != destination.path, flush(),
-              VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
-        perform {
-            refresh()
-            guard notes.contains(where: { $0.url == url }) else { return }
-            let rewriter = LinkRewriter(root: root, source: url, destination: destination,
-                                        notes: notes.map(\.url), attachments: attachmentURLs, aliases: linkAliases)
-            var updates: [LinkUpdate] = []
-            var skipped: [URL] = []
-            for note in notes {
-                guard let data = try? Data(contentsOf: note.url), let text = String(data: data, encoding: .utf8) else {
-                    skipped.append(note.url)
-                    continue
-                }
-                let result = rewriter.rewrite(text, in: note.url)
-                if result.count > 0 {
-                    updates.append(LinkUpdate(note: note.url, original: data, rewritten: result.text, count: result.count))
-                }
+    private struct RelocationPlan: Sendable {
+        let source: URL
+        var updates: [LinkUpdate]
+        var skipped: [URL]
+        let alwaysUpdate: Bool
+    }
+
+    nonisolated private static func prepareRelocation(_ url: URL, to destination: URL, root: URL,
+                                                      known: [URL: Note]) -> RelocationPlan? {
+        guard let snapshot = scan(root: root, known: known) else { return nil }
+        let sourcePath = url.resolvingSymlinksInPath().path
+        let source = snapshot.notes.first { $0.url.path == url.path }?.url
+            ?? snapshot.notes.first { $0.url.resolvingSymlinksInPath().path == sourcePath }?.url
+        guard let source else { return nil }
+        let rewriter = LinkRewriter(root: root, source: source, destination: destination,
+                                    notes: snapshot.notes.map(\.url), attachments: snapshot.attachments,
+                                    aliases: aliasIndex(snapshot.notes))
+        var updates: [LinkUpdate] = []
+        var skipped: [URL] = []
+        for note in snapshot.notes {
+            if Task.isCancelled { return nil }
+            guard let data = try? Data(contentsOf: note.url), let text = String(data: data, encoding: .utf8) else {
+                skipped.append(note.url)
+                continue
             }
-            if !updates.isEmpty, VaultLinkSettings.read(from: root).alwaysUpdateLinks != true {
+            let result = rewriter.rewrite(text, in: note.url)
+            if result.count > 0 {
+                updates.append(LinkUpdate(note: note.url, original: data, rewritten: result.text, count: result.count))
+            }
+        }
+        return RelocationPlan(source: source, updates: updates, skipped: skipped,
+                              alwaysUpdate: VaultLinkSettings.read(from: root).alwaysUpdateLinks == true)
+    }
+
+    func relocate(_ url: URL, to destination: URL,
+                  choose: ((Int, Int) -> LinkUpdateChoice)? = nil) async {
+        guard !isRelocating, let root, url.path != destination.path, flush(),
+              VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
+        isRelocating = true
+        let session = vaultSession
+        let progress = Task {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            if vaultSession == session { isCheckingLinks = true }
+        }
+        defer {
+            progress.cancel()
+            isCheckingLinks = false
+            isRelocating = false
+        }
+        let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
+        let worker = Task.detached(priority: .userInitiated) {
+            Self.prepareRelocation(url, to: destination, root: root, known: known)
+        }
+        let prepared = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        progress.cancel()
+        guard !Task.isCancelled, vaultSession == session, let prepared else { return }
+        isCheckingLinks = false
+        perform {
+            let url = prepared.source
+            var updates = prepared.updates
+            var skipped = prepared.skipped
+            if !updates.isEmpty, !prepared.alwaysUpdate {
                 let count = updates.reduce(0) { $0 + $1.count }
                 switch choose?(count, updates.count) ?? confirmLinkUpdates(count, notes: updates.count) {
                 case .update: break
@@ -778,15 +868,17 @@ final class Vault {
                 }
             }
             // The prompt runs a nested event loop; the workspace can change while it is open.
-            guard self.root == root, flush() else { return }
+            guard vaultSession == session, flush(), files.fileExists(atPath: url.path) else { return }
             guard VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
+            let movedFrom = selected
+            let movedSelection = selected?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
             try files.moveItem(at: url, to: destination)
             linkUpdateStatus = nil
             if isPinned(url) { togglePin(url); togglePin(destination) }
-            let movedSelection = selected == url
             if movedSelection { selected = destination; folder = nil }
             var updatedLinks = 0
             var updatedNotes = 0
+            var rewritten: [String: String] = [:]
             for update in updates {
                 let target = update.note == url ? destination : update.note
                 do {
@@ -796,14 +888,29 @@ final class Vault {
                         continue
                     }
                     try Data(update.rewritten.utf8).write(to: target, options: .atomic)
+                    rewritten[target.path] = update.rewritten
                     updatedLinks += update.count
                     updatedNotes += 1
                 } catch {
                     skipped.append(target)
                 }
             }
-            refresh()
-            if movedSelection, externalBase != nil { externalPreviousURL = url }
+            let sourcePath = url.path
+            notes = notes.compactMap { note in
+                guard note.url.path != sourcePath else { return nil }
+                guard let text = rewritten[note.url.path] else { return note }
+                let file = URL(fileURLWithPath: note.url.path)
+                let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                    ?? .distantPast
+                return Self.makeNote(url: note.url, date: date, text: text)
+            }
+            if let contents = rewritten[destination.path] ?? (try? String(contentsOf: destination, encoding: .utf8)) {
+                insertNote(destination, text: contents)
+            }
+            rebuildLinkNames()
+            reconcileSelectedNote()
+            if movedSelection, externalBase != nil { externalPreviousURL = movedFrom }
+            scheduleScan(debounce: true)
             if updatedLinks > 0 {
                 linkUpdateStatus = "Updated \(updatedLinks) \(updatedLinks == 1 ? "link" : "links") in \(updatedNotes) \(updatedNotes == 1 ? "note" : "notes")"
             }

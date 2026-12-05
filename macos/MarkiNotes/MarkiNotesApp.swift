@@ -226,7 +226,7 @@ struct Workspace: View {
             }
         }
         .overlay {
-            if notes.isEmpty {
+            if vault.showsEmptySearchState {
                 Text(vault.query.isEmpty ? "No notes here yet" : "No matching notes")
                     .foregroundStyle(.secondary).allowsHitTesting(false)
             }
@@ -236,7 +236,7 @@ struct Workspace: View {
 
     @ViewBuilder
     private func noteActions(_ url: URL) -> some View {
-        Button("Rename…") { vault.rename(url) }
+        Button("Rename…") { vault.rename(url) }.disabled(vault.isRelocating)
         Button(vault.isPinned(url) ? "Unpin" : "Pin") { vault.togglePin(url) }
         Menu("Move to Folder") {
             if let root = vault.root {
@@ -246,6 +246,7 @@ struct Workspace: View {
                 Button(vault.relative(folder)) { vault.move(url, into: folder) }
             }
         }
+        .disabled(vault.isRelocating)
         Divider()
         Button("Move to Trash", role: .destructive) { vault.trash(url) }
     }
@@ -288,7 +289,7 @@ struct Workspace: View {
                     notePath(note)
                         .layoutPriority(1)
                     Divider().frame(height: 14)
-                    if let summary = vault.linkUpdateStatus {
+                    if let summary = vault.isCheckingLinks ? "Checking links…" : vault.linkUpdateStatus {
                         Text(summary).lineLimit(1).help(summary)
                     } else {
                         ViewThatFits(in: .horizontal) {
