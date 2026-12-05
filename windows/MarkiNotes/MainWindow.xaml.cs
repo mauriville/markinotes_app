@@ -20,6 +20,8 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(WindowTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
+        WindowTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
         editor = new EditorHost(EditorView);
         autosave = DispatcherQueue.CreateTimer();
         autosave.Interval = TimeSpan.FromMilliseconds(450);

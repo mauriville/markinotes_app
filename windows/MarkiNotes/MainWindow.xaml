@@ -53,19 +53,27 @@
             </Style>
             </ResourceDictionary>
         </Grid.Resources>
-        <TitleBar x:Name="WindowTitleBar" Title="MarkiNotes">
-            <TitleBar.LeftHeader>
-                <Button x:Name="SidebarToggle" Click="ToggleSidebar" ToolTipService.ToolTip="Toggle folders"
+        <Grid x:Name="WindowTitleBar" Height="32" Background="Transparent" ColumnDefinitions="Auto,*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="7" Margin="4,0,0,0" VerticalAlignment="Center">
+                <Button x:Name="SidebarToggle" Style="{StaticResource ToolbarButton}" Width="28" Height="28"
+                        Click="ToggleSidebar" ToolTipService.ToolTip="Toggle folders"
                         AutomationProperties.Name="Toggle folders" Visibility="Collapsed">
-                    <SymbolIcon Symbol="GlobalNavigationButton" />
+                    <FontIcon Glyph="&#xE700;" FontSize="16" />
                 </Button>
-            </TitleBar.LeftHeader>
-            <TitleBar.Content>
-                <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Search notes" QueryIcon="Find"
-                                AutomationProperties.Name="Search notes" Width="295" Margin="8,0"
-                                Visibility="Collapsed" TextChanged="SearchChanged" />
-            </TitleBar.Content>
-        </TitleBar>
+                <TextBlock Text="MarkiNotes" FontSize="12" VerticalAlignment="Center" />
+                <TextBlock x:Name="VaultSubtitle" FontSize="12" VerticalAlignment="Center" MaxWidth="115"
+                           TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" PlaceholderText="Search notes (Ctrl+Shift+F)"
+                            QueryIcon="Find" AutomationProperties.Name="Search notes"
+                            MaxWidth="280" Height="28" FontSize="13" Margin="8,0"
+                            VerticalAlignment="Center" Visibility="Collapsed" TextChanged="SearchChanged">
+                <AutoSuggestBox.Resources>
+                    <x:Double x:Key="TextControlThemeMinHeight">28</x:Double>
+                </AutoSuggestBox.Resources>
+            </AutoSuggestBox>
+            <Border x:Name="CaptionInset" Grid.Column="2" />
+        </Grid>
 
         <Grid Grid.Row="1" x:Name="VaultPane" Visibility="Collapsed">
             <Grid.ColumnDefinitions>

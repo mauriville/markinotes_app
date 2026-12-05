@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         VaultPane.Visibility = SearchBox.Visibility = SidebarToggle.Visibility = visible;
         WelcomePane.Visibility = vault is null ? Visibility.Visible : Visibility.Collapsed;
         VaultHeading.Text = vault is null ? "" : VaultName(vault.Root);
-        WindowTitleBar.Subtitle = VaultHeading.Text;
+        VaultSubtitle.Text = VaultHeading.Text;
         ApplyColumnWidths();
         RenderWelcome();
     }
