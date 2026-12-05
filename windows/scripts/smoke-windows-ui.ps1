@@ -114,11 +114,7 @@ try {
     }
     $p = Start-Process $app -WorkingDirectory $releasePath -PassThru
     if ($VerifyStartupRetry) {
-        $retry = Find-Ui { $_.Current.AutomationId -eq "RetryEditorButton" -and $_.Current.IsEnabled }
-        Remove-Item -LiteralPath $env:WEBVIEW2_USER_DATA_FOLDER
-        $retry.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Find-Ui { $_.Current.AutomationId -eq "WelcomeOpen" -and $_.Current.IsEnabled }
-        "The app recovered from a failed WebView2 initialization without restarting."
+        $null = Find-Ui { $_.Current.AutomationId -eq "RetryEditorButton" -and $_.Current.IsEnabled }
     }
     $initialControl = Find-Ui { $_.Current.IsEnabled -and !$_.Current.IsOffscreen -and $_.Current.AutomationId -in @("WelcomeOpen","VaultButton") }
     if ($initialControl.Current.AutomationId -eq "VaultButton") {
@@ -134,7 +130,7 @@ try {
             if (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0) { throw "Duplicate launch did not exit cleanly." }
             $null = Find-Ui { $_.Current.AutomationId -eq "WelcomeOpen" -and !$_.Current.IsOffscreen }
             "Duplicate launch restored the existing window."
-        } finally { if (!$second.HasExited) { Stop-Process -Id $second.Id } }
+        } finally { if (!$second.HasExited) { taskkill.exe /PID $second.Id /T /F | Out-Null } }
     }
     $welcome.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $dialog = Find-Ui { $_.Current.Name -eq "Select Folder" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Window }
@@ -148,6 +144,14 @@ try {
     [void][UiSmoke]::SendMessage([IntPtr]$select.Current.NativeWindowHandle,0xf5,[IntPtr]::Zero,$null)
     $row = Find-Ui { $_.Current.Name -eq "Sprint plan" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem }
     $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if ($VerifyStartupRetry) {
+        "Opened a vault and selected a note with WebView2 unavailable."
+        $retry = Find-Ui { $_.Current.AutomationId -eq "RetryInVaultButton" -and $_.Current.IsEnabled }
+        Remove-Item -LiteralPath $env:WEBVIEW2_USER_DATA_FOLDER
+        $retry.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $null = Find-Ui { $_.Current.AutomationId -eq "ChecklistButton" -and $_.Current.IsEnabled }
+        "Retry opened the selected note without restarting."
+    }
     [void][UiSmoke]::SetForegroundWindow($p.MainWindowHandle)
     if ($VerifyTitleBar) {
         $toggle = Find-Ui { $_.Current.AutomationId -eq "SidebarToggle" }
@@ -232,10 +236,15 @@ try {
     if ($null -ne $p -and !$p.HasExited) {
         $null = $p.CloseMainWindow()
         if (!$p.WaitForExit(3500)) {
-            Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+            taskkill.exe /PID $p.Id /T /F | Out-Null
             $null = $p.WaitForExit(3500)
         }
     }
+    # WebView2 may outlive the app. Match only the unique profile created for this run.
+    $profile = Join-Path $env:WEBVIEW2_USER_DATA_FOLDER "EBWebView"
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+        Where-Object { $_.CommandLine -like "*$profile*" -and $_.CommandLine -notlike "*--type=*" } |
+        ForEach-Object { taskkill.exe /PID $_.ProcessId /T /F | Out-Null }
     $env:MARKINOTES_DATA_DIR = $originalData
     $env:WEBVIEW2_USER_DATA_FOLDER = $originalWebViewData
 }

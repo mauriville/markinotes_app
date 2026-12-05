@@ -77,13 +77,14 @@ public sealed partial class MainWindow
 
     private async void NoteSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (updatingLists || busy || NoteList.SelectedItem is not ListViewItem { Tag: NoteRow row }) return;
+        if (!editorReady || updatingLists || busy || NoteList.SelectedItem is not ListViewItem { Tag: NoteRow row }) return;
         await RunWorkspaceActionAsync(async () => { await SelectNoteAsync(row.Entry); });
         SelectCurrentNote();
     }
 
     private async Task<bool> SelectNoteAsync(VaultFolder.Entry entry)
     {
+        if (!editorReady) return false;
         if (SamePath(note?.Path, entry.Path)) return true;
         if (vault is not { } current || !await ConfirmChangesAsync()) return false;
         var opened = await Task.Run(() =>
@@ -98,6 +99,7 @@ public sealed partial class MainWindow
 
     private void SelectCurrentNote()
     {
+        if (!editorReady) return;
         var wasUpdating = updatingLists;
         updatingLists = true;
         NoteList.SelectedItem = NoteList.Items.Cast<ListViewItem>().FirstOrDefault(item =>

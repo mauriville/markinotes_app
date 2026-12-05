@@ -89,7 +89,8 @@ public sealed partial class MainWindow
             TableActions.IsEnabled = DiagramButton.IsEnabled = AttachButton.IsEnabled = !busy && hasNote && CurrentMode != "reading";
         NoteActionsButton.IsEnabled = !busy && hasNote;
         foreach (var button in ModePicker.Children.OfType<ToggleButton>()) button.IsEnabled = !busy;
-        ComposeButton.IsEnabled = NewFolderButton.IsEnabled = !busy && vault is not null;
+        NewFolderButton.IsEnabled = !busy && vault is not null;
+        ComposeButton.IsEnabled = editorReady && NewFolderButton.IsEnabled;
         EditorStatus.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
         ConflictButton.Visibility = diskConflict ? Visibility.Visible : Visibility.Collapsed;
         Status.Visibility = diskConflict ? Visibility.Collapsed : Visibility.Visible;

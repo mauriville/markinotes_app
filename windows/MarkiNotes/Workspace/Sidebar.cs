@@ -45,7 +45,7 @@ public sealed partial class MainWindow
 
     private Task HandleShortcutAsync(string action)
     {
-        if (busy || !editorReady) return Task.CompletedTask;
+        if (busy) return Task.CompletedTask;
         if (action == "search" && vault is not null)
         {
             SearchBox.Focus(FocusState.Keyboard);
@@ -88,7 +88,7 @@ public sealed partial class MainWindow
         {
             var button = new HyperlinkButton
             {
-                Content = VaultName(path), HorizontalAlignment = HorizontalAlignment.Center, IsEnabled = editorReady
+                Content = VaultName(path), HorizontalAlignment = HorizontalAlignment.Center
             };
             ToolTipService.SetToolTip(button, path);
             button.Click += async (_, _) => await RunWorkspaceActionAsync(() => OpenVaultAsync(path));

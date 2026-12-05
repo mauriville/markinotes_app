@@ -158,7 +158,7 @@ public sealed partial class MainWindow
 
     private async Task NewNoteAsync()
     {
-        if (vault is null || !await ConfirmChangesAsync()) return;
+        if (!editorReady || vault is null || !await ConfirmChangesAsync()) return;
         var path = vault.CreateNote(selectedFolder, note is null ? null : RelativeFolder(vault, note.Path));
         await LoadNoteAsync(MarkdownFile.Open(path));
         SearchBox.Text = "";
@@ -194,7 +194,7 @@ public sealed partial class MainWindow
 
     private async void RefreshTick(DispatcherQueueTimer sender, object args)
     {
-        if (busy || refreshing || closing || !editorReady) return;
+        if (busy || refreshing || closing) return;
         refreshing = true;
         try
         {
@@ -254,7 +254,7 @@ public sealed partial class MainWindow
         }
         selectedFolder = result.Scope;
         links = result.Links;
-        await editor.SetNoteNamesAsync(links.Completions);
+        if (editorReady) await editor.SetNoteNamesAsync(links.Completions);
         if (busy || closing || !ReferenceEquals(current, vault) || selectedFolder != result.Scope ||
             query != SearchBox.Text.Trim())
         {

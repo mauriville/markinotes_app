@@ -182,7 +182,14 @@
                         <Button.Flyout><MenuFlyout x:Name="NoteActionsMenu" Opening="NoteActionsOpening" /></Button.Flyout>
                     </Button>
                 </Grid>
-                <InfoBar x:Name="Notice" Grid.Row="1" Severity="Error" Margin="8,0,8,4" />
+                <StackPanel Grid.Row="1">
+                    <InfoBar x:Name="Notice" Severity="Error" Margin="8,0,8,4" />
+                    <InfoBar x:Name="EditorStartupNotice" Severity="Error" IsClosable="False" Margin="8,0,8,4">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="RetryInVaultButton" Content="Retry" Click="RetryEditorClicked" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                </StackPanel>
                 <WebView2 x:Name="EditorView" Grid.Row="2" Visibility="Collapsed" />
                 <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="10">
@@ -255,9 +262,10 @@
                     <Button x:Name="WelcomeCreate" Content="Create vault…" Click="CreateVaultClicked" />
                 </StackPanel>
                 <StackPanel x:Name="WelcomeRecents" HorizontalAlignment="Center" />
-                <InfoBar x:Name="WelcomeNotice" Severity="Error">
+                <InfoBar x:Name="WelcomeNotice" Severity="Error" />
+                <InfoBar x:Name="WelcomeStartupNotice" Severity="Error" IsClosable="False">
                     <InfoBar.ActionButton>
-                        <Button x:Name="RetryEditorButton" Content="Retry" Click="RetryEditorClicked" Visibility="Collapsed" />
+                        <Button x:Name="RetryEditorButton" Content="Retry" Click="RetryEditorClicked" />
                     </InfoBar.ActionButton>
                 </InfoBar>
             </StackPanel>

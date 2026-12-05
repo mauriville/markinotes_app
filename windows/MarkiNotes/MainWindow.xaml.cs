@@ -55,12 +55,14 @@ public sealed partial class MainWindow : Window
             presenter.PreferredMinimumWidth = (int)Math.Ceiling(660 * scale);
             presenter.PreferredMinimumHeight = (int)Math.Ceiling(420 * scale);
         }
+        if (!string.IsNullOrEmpty(preferences.OpenVault) && Directory.Exists(preferences.OpenVault))
+            await RunWorkspaceActionAsync(() => OpenVaultAsync(preferences.OpenVault));
         await StartEditorAsync();
     }
 
     private async void RetryEditorClicked(object sender, RoutedEventArgs args)
     {
-        RetryEditorButton.IsEnabled = false;
+        RetryEditorButton.IsEnabled = RetryInVaultButton.IsEnabled = false;
         try
         {
             var parent = (Grid)EditorView.Parent;
@@ -88,22 +90,25 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (closing) return;
-        RetryEditorButton.Visibility = Visibility.Collapsed;
-        WelcomeNotice.IsOpen = false;
+        WelcomeStartupNotice.IsOpen = EditorStartupNotice.IsOpen = false;
         editorReady = true;
-        RenderWelcome();
-        if (!string.IsNullOrEmpty(preferences.OpenVault) && Directory.Exists(preferences.OpenVault))
-            await RunWorkspaceActionAsync(() => OpenVaultAsync(preferences.OpenVault));
         UpdateControls();
+        try
+        {
+            if (links is { } index) await editor.SetNoteNamesAsync(index.Completions);
+            if (NoteList.SelectedItem is ListViewItem { Tag: NoteRow selected })
+                await RunWorkspaceActionAsync(async () => { await SelectNoteAsync(selected.Entry); });
+        }
+        catch (Exception error) { if (!closing) ShowError(error); }
     }
 
     private void ShowEditorStartupError(Exception error)
     {
         System.Diagnostics.Debug.WriteLine(error);
-        RetryEditorButton.Visibility = Visibility.Visible;
-        RetryEditorButton.IsEnabled = true;
-        ShowError(new InvalidOperationException(
-            "The editor couldn’t start. Close any other MarkiNotes windows, then select Retry. If it still fails, check that the WebView2 Runtime is installed."));
+        RetryEditorButton.IsEnabled = RetryInVaultButton.IsEnabled = true;
+        WelcomeStartupNotice.Message = EditorStartupNotice.Message =
+            "The editor couldn’t start. You can still browse vaults. Close any other MarkiNotes windows and select Retry to edit notes.";
+        WelcomeStartupNotice.IsOpen = EditorStartupNotice.IsOpen = true;
     }
 
     private bool Save()
@@ -177,15 +182,9 @@ public sealed partial class MainWindow : Window
 
     private void UpdateControls()
     {
-        if (!editorReady)
-        {
-            WelcomeOpen.IsEnabled = false;
-            WelcomeCreate.IsEnabled = false;
-            return;
-        }
         WelcomeOpen.IsEnabled = !busy;
         WelcomeCreate.IsEnabled = !busy;
-        VaultButton.IsEnabled = editorReady && !busy;
+        VaultButton.IsEnabled = !busy;
         VaultPane.IsHitTestVisible = !busy;
         SearchBox.IsEnabled = !busy;
         UpdateEditorControls();
