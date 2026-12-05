@@ -39,6 +39,7 @@ final class Vault {
     private(set) var dirty = false
     private var saveTask: Task<Void, Never>?
     private var initialScan: Task<Void, Never>?
+    private var lastSave: (url: URL, path: String, date: Date)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -71,6 +72,7 @@ final class Vault {
         initialScan?.cancel()
         initialScan = nil
         watcher = nil
+        lastSave = nil
         root = nil
         folder = nil
         query = ""
@@ -127,6 +129,7 @@ final class Vault {
             }
             initialScan?.cancel()
             initialScan = nil
+            lastSave = nil
             let url = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
             root = url
             defaults.set(url.path, forKey: "openVault")
@@ -142,7 +145,18 @@ final class Vault {
             recents = Array(recents.prefix(10))
             defaults.set(recents.map(\.path), forKey: "recentVaults")
             pins = Set(defaults.stringArray(forKey: pinKey) ?? [])
-            watcher = VaultWatcher(root: url) { [weak self] in self?.scheduleScan() }
+            watcher = VaultWatcher(root: url) { [weak self] events in
+                guard let self, self.root == url else { return }
+                if let save = self.lastSave,
+                   events.allSatisfy({ $0.ownFileEvent && $0.path == save.path }),
+                   (try? URL(fileURLWithPath: save.url.path)
+                    .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) == save.date {
+                    self.lastSave = nil
+                    return
+                }
+                self.lastSave = nil
+                self.scheduleScan(debounce: true)
+            }
             if background {
                 scheduleScan()
             } else {
@@ -151,11 +165,14 @@ final class Vault {
         }
     }
 
-    func scheduleScan() {
+    func scheduleScan(debounce: Bool = false) {
         guard let root else { return }
         initialScan?.cancel()
         let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
         initialScan = Task {
+            if debounce {
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            }
             let worker = Task.detached(priority: .utility) { Self.scan(root: root, known: known) }
             let snapshot = await withTaskCancellationHandler {
                 await worker.value
@@ -226,13 +243,7 @@ final class Vault {
                     newNotes.append(old)
                 } else {
                     let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-                    let excerpt = text
-                        .split(whereSeparator: \.isNewline).prefix(3)
-                        .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# \t")) }
-                        .joined(separator: " ")
-                    newNotes.append(Note(url: url, folder: url.deletingLastPathComponent(),
-                                         modified: date, excerpt: String(excerpt.prefix(100)),
-                                         aliases: VaultLinks.aliases(in: text)))
+                    newNotes.append(makeNote(url: url, date: date, text: text))
                 }
             } else if values.isRegularFile == true {
                 newAttachments.append(url)
@@ -243,6 +254,14 @@ final class Vault {
         })
         return Snapshot(folders: newFolders.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending },
                         notes: unique.values.sorted { $0.url.path < $1.url.path }, attachments: newAttachments)
+    }
+
+    nonisolated private static func makeNote(url: URL, date: Date, text: String) -> Note {
+        let excerpt = text.split(maxSplits: 3, whereSeparator: \.isNewline).prefix(3)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# \t")) }
+            .joined(separator: " ")
+        return Note(url: url, folder: url.deletingLastPathComponent(), modified: date,
+                    excerpt: String(excerpt.prefix(100)), aliases: VaultLinks.aliases(in: text))
     }
 
     private func apply(_ snapshot: Snapshot?) {
@@ -313,7 +332,15 @@ final class Vault {
             try data.write(to: selected, options: .atomic)
             savedData = data
             dirty = false
-            refresh()
+            let file = URL(fileURLWithPath: selected.path)
+            let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                ?? .distantPast
+            lastSave = (file, file.resolvingSymlinksInPath().path, date)
+            if let index = notes.firstIndex(where: { $0.url.path == selected.path }) {
+                notes[index] = Self.makeNote(url: notes[index].url, date: date, text: text)
+            }
+            // A scan started before this write can contain stale metadata.
+            if initialScan != nil { scheduleScan(debounce: true) }
             return true
         } catch {
             self.error = error.localizedDescription
