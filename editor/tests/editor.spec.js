@@ -219,6 +219,15 @@ test("clicking a rendered table cell edits that cell and Tab advances", async ({
 });
 
 test("packaged Mermaid draws offline and reading anchors navigate within the note", async ({ page }) => {
+  const runtimeScript = page.locator('script[src="./mermaid.min.js"]');
+  await page.evaluate(() => {
+    window.loadNote({ token: "plain", focus: false, text: "# No diagrams" });
+    window.setMode("reading");
+  });
+  await expect(page.getByRole("heading", { name: "No diagrams" })).toBeVisible();
+  await expect(runtimeScript).toHaveCount(0);
+  expect(await page.evaluate(() => typeof window.mermaid)).toBe("undefined");
+
   await page.evaluate(() => {
     window.loadNote({ token: "test", focus: false, text: [
       "# Beginning", "", "[[#Target]]", "", "```mermaid", "flowchart TD", "A --> B", "```", "",
@@ -228,6 +237,7 @@ test("packaged Mermaid draws offline and reading anchors navigate within the not
     window.setMode("reading");
   });
   await expect(page.locator("#preview .mermaid-diagram img")).toBeVisible();
+  await expect(runtimeScript).toHaveCount(1);
   await page.getByRole("link", { name: "#Target" }).click();
   await expect.poll(() => page.locator("#heading-target").evaluate((heading) => heading.getBoundingClientRect().top))
     .toBeLessThan(30);

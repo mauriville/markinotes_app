@@ -12,24 +12,26 @@ const cache = new Map();
 let queue = Promise.resolve();
 let generation = 0;
 let nextID = 0;
+let runtimeLoad;
 
 function runtime() {
-  if (globalThis.mermaid) return globalThis.mermaid;
-  const payload = document.querySelector("#mermaid-runtime");
-  const bytes = Uint8Array.from(atob(payload.textContent), (character) => character.charCodeAt(0));
-  const script = document.createElement("script");
-  script.textContent = new TextDecoder().decode(bytes);
-  document.head.append(script);
-  script.remove();
-  payload.remove();
-  return globalThis.mermaid;
+  return runtimeLoad ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "./mermaid.min.js";
+    script.addEventListener("load", () => {
+      if (globalThis.mermaid) resolve(globalThis.mermaid);
+      else reject(new Error("Mermaid did not initialize"));
+    }, { once: true });
+    script.addEventListener("error", () => reject(new Error("Could not load Mermaid")), { once: true });
+    document.head.append(script);
+  });
 }
 
 function draw(source, dark) {
   const key = JSON.stringify([dark, source]);
   if (cache.has(key)) return cache.get(key);
   const pending = queue.then(async () => {
-    const mermaid = runtime();
+    const mermaid = await runtime();
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",

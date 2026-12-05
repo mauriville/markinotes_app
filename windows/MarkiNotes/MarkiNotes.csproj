@@ -27,7 +27,7 @@
              CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <EditorSource Include="$(EditorDirectory)\*.js;$(EditorDirectory)\*.html;$(EditorDirectory)\*.css;$(EditorDirectory)\package*.json" />
-    <Content Include="$(EditorDirectory)\dist\index.html" Link="editor\index.html"
+    <Content Include="$(EditorDirectory)\dist\index.html;$(EditorDirectory)\dist\mermaid.min.js" Link="editor\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(TerminalWeb)\index.html;$(TerminalWeb)\terminal.js;$(TerminalWeb)\terminal.css"
              Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
