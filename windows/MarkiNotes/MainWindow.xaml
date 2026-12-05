@@ -255,7 +255,11 @@
                     <Button x:Name="WelcomeCreate" Content="Create vault…" Click="CreateVaultClicked" />
                 </StackPanel>
                 <StackPanel x:Name="WelcomeRecents" HorizontalAlignment="Center" />
-                <InfoBar x:Name="WelcomeNotice" Severity="Error" />
+                <InfoBar x:Name="WelcomeNotice" Severity="Error">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="RetryEditorButton" Content="Retry" Click="RetryEditorClicked" Visibility="Collapsed" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
             </StackPanel>
         </Grid>
     </Grid>

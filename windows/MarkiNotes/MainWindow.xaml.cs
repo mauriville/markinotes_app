@@ -49,25 +49,61 @@ public sealed partial class MainWindow : Window
     private async void WorkspaceLoaded(object sender, RoutedEventArgs args)
     {
         Workspace.Loaded -= WorkspaceLoaded;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            var scale = Workspace.XamlRoot.RasterizationScale;
+            presenter.PreferredMinimumWidth = (int)Math.Ceiling(660 * scale);
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling(420 * scale);
+        }
+        await StartEditorAsync();
+    }
+
+    private async void RetryEditorClicked(object sender, RoutedEventArgs args)
+    {
+        RetryEditorButton.IsEnabled = false;
         try
         {
-            if (AppWindow.Presenter is OverlappedPresenter presenter)
-            {
-                var scale = Workspace.XamlRoot.RasterizationScale;
-                presenter.PreferredMinimumWidth = (int)Math.Ceiling(660 * scale);
-                presenter.PreferredMinimumHeight = (int)Math.Ceiling(420 * scale);
-            }
+            var parent = (Grid)EditorView.Parent;
+            var slot = parent.Children.IndexOf(EditorView);
+            var next = new WebView2 { Visibility = Visibility.Collapsed };
+            Grid.SetRow(next, Grid.GetRow(EditorView));
+            editor.ReplaceFailedView(next);
+            parent.Children.RemoveAt(slot);
+            parent.Children.Insert(slot, next);
+            EditorView = next;
+            await StartEditorAsync();
+        }
+        catch (Exception error) { ShowEditorStartupError(error); }
+    }
+
+    private async Task StartEditorAsync()
+    {
+        try
+        {
             await editor.InitializeAsync();
-            editorReady = true;
-            RenderWelcome();
-            if (!string.IsNullOrEmpty(preferences.OpenVault) && Directory.Exists(preferences.OpenVault))
-                await RunWorkspaceActionAsync(() => OpenVaultAsync(preferences.OpenVault));
-            UpdateControls();
         }
         catch (Exception error)
         {
-            ShowError(error);
+            if (!closing) ShowEditorStartupError(error);
+            return;
         }
+        if (closing) return;
+        RetryEditorButton.Visibility = Visibility.Collapsed;
+        WelcomeNotice.IsOpen = false;
+        editorReady = true;
+        RenderWelcome();
+        if (!string.IsNullOrEmpty(preferences.OpenVault) && Directory.Exists(preferences.OpenVault))
+            await RunWorkspaceActionAsync(() => OpenVaultAsync(preferences.OpenVault));
+        UpdateControls();
+    }
+
+    private void ShowEditorStartupError(Exception error)
+    {
+        System.Diagnostics.Debug.WriteLine(error);
+        RetryEditorButton.Visibility = Visibility.Visible;
+        RetryEditorButton.IsEnabled = true;
+        ShowError(new InvalidOperationException(
+            "The editor couldn’t start. Close any other MarkiNotes windows, then select Retry. If it still fails, check that the WebView2 Runtime is installed."));
     }
 
     private bool Save()

@@ -8,7 +8,7 @@ internal sealed class EditorHost(WebView2 view)
 {
     private const string Host = "editor.markinotes.invalid";
     private const string Page = $"https://{Host}/index.html";
-    private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource? ready;
     private readonly VaultMedia media = new();
 
     public event Action<string, string>? Changed;
@@ -27,11 +27,43 @@ internal sealed class EditorHost(WebView2 view)
 
     public async Task InitializeAsync()
     {
-        var dataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MarkiNotes", "WebView2");
-        var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, dataFolder, null);
-        await view.EnsureCoreWebView2Async(environment);
+        if (view.CoreWebView2 is null)
+        {
+            var dataFolder = Path.Combine(AppData.DirectoryPath, "WebView2");
+            Directory.CreateDirectory(dataFolder);
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, dataFolder, null);
+            Exception? initializationError = null;
+            void CaptureError(WebView2 sender, CoreWebView2InitializedEventArgs args) => initializationError = args.Exception;
+            view.CoreWebView2Initialized += CaptureError;
+            try { await view.EnsureCoreWebView2Async(environment); }
+            finally { view.CoreWebView2Initialized -= CaptureError; }
+            if (view.CoreWebView2 is null)
+                throw new InvalidOperationException("WebView2 did not create an editor browser.", initializationError);
+        }
+
         var browser = view.CoreWebView2;
+        ConfigureBrowser(browser);
+        ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        browser.Navigate(Page);
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await InstallShortcutsAsync();
+    }
+
+    public void ReplaceFailedView(WebView2 next)
+    {
+        Close();
+        view = next;
+    }
+
+    public void Close()
+    {
+        ready?.TrySetCanceled();
+        media.Clear();
+        view.Close();
+    }
+
+    private void ConfigureBrowser(CoreWebView2 browser)
+    {
         browser.Settings.AreHostObjectsAllowed = false;
         browser.Settings.AreDefaultContextMenusEnabled = false;
         browser.Settings.AreDevToolsEnabled = false;
@@ -45,11 +77,11 @@ internal sealed class EditorHost(WebView2 view)
         browser.NavigationCompleted += (_, args) =>
         {
             if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                ready.TrySetException(new InvalidOperationException($"Could not load the editor: {args.WebErrorStatus}."));
+                ready?.TrySetException(new InvalidOperationException($"Could not load the editor: {args.WebErrorStatus}."));
         };
-        browser.Navigate(Page);
-        await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
-        await view.ExecuteScriptAsync("""
+    }
+
+    private Task InstallShortcutsAsync() => view.ExecuteScriptAsync("""
             window.addEventListener("keydown", event => {
               if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
               const key = event.key.toLowerCase();
@@ -61,8 +93,7 @@ internal sealed class EditorHost(WebView2 view)
               event.stopImmediatePropagation();
               if (!event.repeat) window.chrome.webview.postMessage({ type: "shortcut", action });
             }, true);
-            """);
-    }
+            """).AsTask();
 
     public Task LoadAsync(string token, string text) =>
         view.ExecuteScriptAsync($"window.loadNote({JsonSerializer.Serialize(new { token, text, focus = true })})").AsTask();
@@ -110,7 +141,7 @@ internal sealed class EditorHost(WebView2 view)
         switch (ReadString(message, "type"))
         {
             case "ready":
-                ready.TrySetResult();
+                ready?.TrySetResult();
                 break;
             case "change" when ReadString(message, "token") is { } token &&
                                ReadString(message, "text") is { } text:

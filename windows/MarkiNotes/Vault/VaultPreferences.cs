@@ -4,8 +4,7 @@ namespace MarkiNotes;
 
 internal sealed class VaultPreferences
 {
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MarkiNotes", "vaults.json");
+    private static readonly string SettingsPath = Path.Combine(AppData.DirectoryPath, "vaults.json");
 
     public List<string> Recents { get; init; } = [];
     public Dictionary<string, List<string>> Pins { get; init; } = new(StringComparer.OrdinalIgnoreCase);

@@ -30,6 +30,7 @@ public sealed partial class MainWindow
             refreshTimer.Stop();
             vault?.Dispose();
             vault = null;
+            editor.Close();
         };
     }
 

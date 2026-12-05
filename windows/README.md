@@ -29,3 +29,9 @@ dotnet publish windows/MarkiNotes -c Release -o build/windows
 ```
 
 Run `build/windows/MarkiNotes.exe` from that folder. Distribute the whole folder: the executable needs the runtime files and shared editor beside it.
+
+To smoke-test the published app with an isolated vault and WebView2 profile:
+
+```powershell
+powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyStartupRetry -VerifySingleInstance -VerifyAttachment
+```
