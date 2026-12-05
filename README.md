@@ -25,3 +25,9 @@ For macOS builds, install Xcode, XcodeGen, and Node.js with npm. Run these comma
 | `make test` | Run the Markdown unit tests and Playwright browser tests |
 
 For the first browser test run, install the Playwright runtimes with `cd editor && npm ci && npx playwright install webkit chromium`.
+
+## Branding
+
+Edit `branding/logo.svg`, then run `make icons` on macOS (requires Python 3 and `sips`). Commit the regenerated macOS asset catalog and Windows `.ico` with the artwork changes. Normal builds use these committed assets.
+
+Update the shared release version and macOS build number in `branding/Version.xcconfig`.

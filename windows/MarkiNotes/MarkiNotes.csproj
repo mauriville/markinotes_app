@@ -11,12 +11,20 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <UseWinUI>true</UseWinUI>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\MarkiNotes.ico</ApplicationIcon>
+    <Product>MarkiNotes</Product>
+    <Company>Mauricio Villegas</Company>
+    <Copyright>© 2026 Mauricio Villegas</Copyright>
+    <Description>Markdown editor for local notes and Obsidian vaults</Description>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../branding/Version.xcconfig')), '(?m)^MARKETING_VERSION\s*=\s*([0-9.]+)').Groups[1].Value)</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EditorDirectory>$(MSBuildProjectDirectory)\..\..\editor</EditorDirectory>
     <TerminalWeb>$(MSBuildProjectDirectory)\Terminal\web</TerminalWeb>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="$(ApplicationIcon)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <EditorSource Include="$(EditorDirectory)\*.js;$(EditorDirectory)\*.html;$(EditorDirectory)\*.css;$(EditorDirectory)\package*.json" />
     <Content Include="$(EditorDirectory)\dist\index.html" Link="editor\index.html"
