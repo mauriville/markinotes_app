@@ -1,0 +1,63 @@
+<Window x:Class="MarkiNotes.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MarkiNotes">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <Grid x:Name="Workspace" Loaded="WorkspaceLoaded">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Spacing="8" Padding="12,8">
+            <DropDownButton x:Name="VaultButton" Content="Vault" IsEnabled="False">
+                <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="VaultMenu" Opening="VaultMenuOpening" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
+            <Button x:Name="OpenButton" Content="Open Markdown…" Click="OpenClicked" IsEnabled="False" />
+            <Button x:Name="SaveButton" Content="Save" Click="SaveClicked" IsEnabled="False" />
+            <Button x:Name="ConflictButton" Content="Resolve disk change…" Click="ResolveClicked"
+                    Visibility="Collapsed" />
+            <ComboBox x:Name="ModePicker" AutomationProperties.Name="Editor mode" SelectedIndex="1"
+                      SelectionChanged="ModeChanged" IsEnabled="False">
+                <ComboBoxItem Content="Source" Tag="source" />
+                <ComboBoxItem Content="Live Preview" Tag="livePreview" />
+                <ComboBoxItem Content="Reading" Tag="reading" />
+            </ComboBox>
+        </StackPanel>
+        <InfoBar x:Name="Notice" Grid.Row="1" Severity="Error" />
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="VaultPane" Width="260" Padding="12" RowSpacing="8" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="New note" Click="NewNoteClicked" />
+                    <Button Content="New folder" Click="NewFolderClicked" />
+                </StackPanel>
+                <TextBox x:Name="SearchBox" Grid.Row="1" PlaceholderText="Search notes"
+                         AutomationProperties.Name="Search notes" TextChanged="SearchChanged" />
+                <ComboBox x:Name="FolderPicker" Grid.Row="2" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Vault folder" SelectionChanged="FolderChanged" />
+                <ListView x:Name="NoteList" Grid.Row="3" IsItemClickEnabled="True"
+                          AutomationProperties.Name="Vault notes" ItemClick="NoteClicked" />
+            </Grid>
+            <WebView2 x:Name="EditorView" Grid.Column="1" Visibility="Collapsed" />
+            <TextBlock x:Name="EmptyState" Grid.Column="1" Text="Open a vault or a Markdown file to get started."
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+        <TextBlock x:Name="Status" Grid.Row="3" Text="Starting editor…" Margin="12,6"
+                   TextTrimming="CharacterEllipsis" />
+    </Grid>
+</Window>

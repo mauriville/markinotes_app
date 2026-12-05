@@ -24,7 +24,10 @@ let noteToken;
 let noteNames = [];
 let loading = false;
 let mode = "livePreview";
-const post = (message) => window.webkit?.messageHandlers?.editor?.postMessage(message);
+const host = () => window.webkit?.messageHandlers?.editor ?? window.chrome?.webview;
+const post = (message) => host()?.postMessage(message);
+const usesControlClick = () => Boolean(window.chrome?.webview);
+const linkModifier = (event) => usesControlClick() ? event.ctrlKey : event.metaKey;
 
 let nextImageId = 0;
 function loadImages(element, editorView) {
@@ -280,7 +283,7 @@ function sendPastedImage(files, range) {
   const file = [...(files ?? [])].find(
     ({ type, size }) => /^image\/(png|jpeg|gif|webp)$/.test(type) && size < 15_000_000
   );
-  if (!file || !window.webkit?.messageHandlers?.editor) return false;
+  if (!file || !host()) return false;
   const token = noteToken;
   const id = String(nextAttachmentID++);
   attachments.set(id, { from: range.from, to: range.to });
@@ -348,7 +351,7 @@ const extensions = [
   EditorView.contentAttributes.of({ "aria-label": "Note text", spellcheck: "true" }),
   EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (!event.metaKey) return false;
+      if (!linkModifier(event)) return false;
       const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (position === null) return false;
       const line = view.state.doc.lineAt(position);
@@ -370,7 +373,7 @@ const extensions = [
     },
     paste(event, view) {
       const files = [...(event.clipboardData?.files ?? [])];
-      if (files.some(({ type }) => !type.startsWith("image/")) && window.webkit?.messageHandlers?.editor) {
+      if (files.some(({ type }) => !type.startsWith("image/")) && host()) {
         post({ type: "paste-files", token: noteToken });
         return true;
       }
@@ -570,7 +573,9 @@ window.resolveAttachment = (token, id, details) => {
     const open = document.createElement("a");
     open.href = card.dataset.attachmentPath;
     open.textContent = details.name;
-    open.title = "Open attachment (⌘-click to reveal in Finder)";
+  open.title = usesControlClick()
+    ? "Open attachment (Ctrl-click to reveal in Explorer)"
+    : "Open attachment (⌘-click to reveal in Finder)";
     meta.append(open, ` · ${details.size}`);
     const reveal = document.createElement("a");
     reveal.href = open.href;
@@ -669,6 +674,6 @@ document.addEventListener("click", (event) => {
   if (!link) return;
   event.preventDefault();
   const href = link.getAttribute("href");
-  if (href) followLink(href, event.metaKey || link.dataset.revealAttachment === "true");
+  if (href) followLink(href, linkModifier(event) || link.dataset.revealAttachment === "true");
 });
 post({ type: "ready" });

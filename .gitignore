@@ -4,4 +4,6 @@ build.log
 *.xcodeproj/
 editor/node_modules/
 editor/dist/
+windows/**/bin/
+windows/**/obj/
 macos/MarkiNotes/Resources/editor/

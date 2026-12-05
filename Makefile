@@ -1,4 +1,4 @@
-.PHONY: build editor mac run test
+.PHONY: build editor mac win run test
 
 build: mac
 
@@ -13,6 +13,9 @@ mac: editor
 
 run: build
 	open build/Build/Products/Debug/MarkiNotes.app
+
+win:
+	dotnet build windows/MarkiNotes.slnx
 
 test:
 	cd editor && npm test

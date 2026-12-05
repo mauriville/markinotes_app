@@ -8,7 +8,7 @@
   --panel: light-dark(#efedf2, #29282e);
   --measure: 72ch;
   --gutter: clamp(18px, 5vw, 48px);
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
   --syntax-keyword: light-dark(#823e91, #e1a2eb);
   --syntax-string: light-dark(#35651d, #a9d886);
   --syntax-number: light-dark(#984916, #edb384);

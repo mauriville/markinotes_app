@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MarkiNotes/MarkiNotes.csproj" />
+  <Project Path="MarkiNotes.Tests/MarkiNotes.Tests.csproj" />
+</Solution>

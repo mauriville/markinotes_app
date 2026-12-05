@@ -1,17 +1,17 @@
 # MarkiNotes
 
-MarkiNotes is a desktop Markdown editor for local notes and Obsidian vaults. The macOS app is available to build; Windows support is planned.
+MarkiNotes is a desktop Markdown editor for local notes and Obsidian vaults. The [Windows 11 preview](windows/README.md) supports vault browsing, search, and Markdown editing.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
 | `macos/` | SwiftUI app, native vault and terminal integrations, XCTest suite, and XcodeGen configuration |
-| `windows/` | Placeholder for the future Windows app |
+| `windows/` | WinUI 3 app, WebView2 editor host, and .NET tests |
 | `editor/` | Shared CodeMirror editor, Markdown rendering, styles, and web tests |
 | `Makefile` | Build, run, and editor test commands |
 
-Vite builds the web editor into `editor/dist/`. The macOS build copies that output into its app bundle and loads it in WKWebView. The editor sends messages such as `change`, `image`, and `attachment` to the host; the host calls editor functions such as `loadNote`, `setMode`, and `resolveImage`. The future Windows host will need its own bridge transport.
+Vite builds the web editor into `editor/dist/`. The macOS app loads it in WKWebView and the Windows app loads it in WebView2. Both use the same editor API, including `loadNote`, `setMode`, and `change` messages.
 
 ## Build and test
 
@@ -24,4 +24,4 @@ For macOS builds, install Xcode, XcodeGen, and Node.js with npm. Run these comma
 | `make editor` | Build only the web editor |
 | `make test` | Run the Markdown unit tests and Playwright browser tests |
 
-For the first browser test run, install Playwright's WebKit runtime with `cd editor && npm ci && npx playwright install webkit`.
+For the first browser test run, install the Playwright runtimes with `cd editor && npm ci && npx playwright install webkit chromium`.

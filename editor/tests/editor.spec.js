@@ -3,6 +3,25 @@ import { fixture } from "../fixture.js";
 
 const pageURL = new URL("../dist/index.html", import.meta.url).href;
 
+test("WebView2 receives ready and changes, and uses Ctrl-click for links", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.messages = [];
+    window.chrome ??= {};
+    window.chrome.webview = { postMessage: (message) => window.messages.push(message) };
+  });
+  await page.goto(pageURL);
+  expect(await page.evaluate(() => window.messages[0])).toEqual({ type: "ready" });
+  await page.evaluate(() => window.loadNote({ token: "windows", text: "[[Draft]]", focus: true }));
+  await page.keyboard.press("End");
+  await page.keyboard.insertText(" updated");
+  await expect.poll(() => page.evaluate(() => window.messages.findLast(({ type }) => type === "change")))
+    .toEqual({ type: "change", token: "windows", text: "[[Draft]] updated" });
+  await page.evaluate(() => window.setMode("reading"));
+  await page.getByRole("link", { name: "Draft" }).click({ modifiers: ["Control"] });
+  expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "link")))
+    .toEqual({ type: "link", url: "note:Draft", reveal: "true" });
+});
+
 test("shows a missing wiki link without changing its click target", async ({ page }) => {
   await page.goto(pageURL);
   await page.evaluate(() => {
@@ -106,7 +125,7 @@ test("all three modes share the document and undo history", async ({ page }) => 
   await page.evaluate(() => window.setMode("reading"));
   await expect(page.locator("#preview")).toContainText("added text");
   await page.evaluate(() => window.setMode("source"));
-  await editor.press("Meta+z");
+  await editor.press("ControlOrMeta+z");
   await expect(page.locator(".cm-content")).not.toContainText("added text");
   expect(errors).toEqual([]);
 });

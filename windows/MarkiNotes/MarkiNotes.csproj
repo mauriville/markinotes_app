@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.22621.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <PlatformTarget Condition="'$(RuntimeIdentifier)' == 'win-x64'">x64</PlatformTarget>
+    <PlatformTarget Condition="'$(RuntimeIdentifier)' == 'win-arm64'">arm64</PlatformTarget>
+    <SelfContained>true</SelfContained>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <UseWinUI>true</UseWinUI>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EditorDirectory>$(MSBuildProjectDirectory)\..\..\editor</EditorDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <EditorSource Include="$(EditorDirectory)\*.js;$(EditorDirectory)\*.html;$(EditorDirectory)\*.css;$(EditorDirectory)\package*.json" />
+    <Content Include="$(EditorDirectory)\dist\index.html" Link="editor\index.html"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="RestoreEditor" Inputs="$(EditorDirectory)\package-lock.json;$(EditorDirectory)\package.json"
+          Outputs="$(EditorDirectory)\node_modules\.package-lock.json">
+    <Exec WorkingDirectory="$(EditorDirectory)" Command="npm ci" />
+  </Target>
+  <Target Name="BuildEditor" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEditor"
+          Inputs="@(EditorSource)" Outputs="$(EditorDirectory)\dist\index.html">
+    <Exec WorkingDirectory="$(EditorDirectory)" Command="npm run build" />
+  </Target>
+  <Target Name="PublishXamlResources" AfterTargets="ComputeFilesToPublish">
+    <!-- WinUI generates the app's XAML resource index in the build output. -->
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(TargetDir)$(AssemblyName).pri">
+        <RelativePath>$(AssemblyName).pri</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>
