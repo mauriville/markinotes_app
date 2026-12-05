@@ -1,8 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Storage.Pickers;
-using WinRT.Interop;
 
 namespace MarkiNotes;
 
@@ -28,6 +26,7 @@ public sealed partial class MainWindow
         Closed += (_, _) =>
         {
             closing = true;
+            autosave.Stop();
             refreshTimer.Stop();
             vault?.Dispose();
             vault = null;
@@ -39,6 +38,7 @@ public sealed partial class MainWindow
         await editor.SetModeAsync(CurrentMode);
         EditorView.Visibility = Visibility.Visible;
         note = next;
+        ResetEditorStatus();
         await editor.LoadAsync(next.Token, next.Text);
         diskConflict = false;
         EmptyState.Visibility = Visibility.Collapsed;
@@ -50,6 +50,7 @@ public sealed partial class MainWindow
     private void ClearNote()
     {
         note = null;
+        autosave.Stop();
         diskConflict = false;
         EditorView.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = Visibility.Visible;
@@ -65,15 +66,24 @@ public sealed partial class MainWindow
         if (editorReady) _ = editor.SetNoteNamesAsync([]);
         selectedFolder = null;
         SearchBox.Text = "";
-        FolderPicker.ItemsSource = null;
+        FolderNavigation.MenuItems.Clear();
         NoteList.Items.Clear();
-        VaultPane.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
-        if (next is null) return;
+        NotesHeading.Text = "All notes";
+        NotesEmpty.Text = "Loading notes…";
+        NotesEmpty.Visibility = Visibility.Visible;
+        preferences.OpenVault = next?.Root;
+        RenderWorkspace();
+        if (next is null)
+        {
+            preferences.Save();
+            return;
+        }
 
         preferences.Recents.RemoveAll(path => SamePath(path, next.Root));
         preferences.Recents.Insert(0, next.Root);
         if (preferences.Recents.Count > 10) preferences.Recents.RemoveAt(10);
         preferences.Save();
+        RenderWelcome();
     }
 
     private void VaultMenuOpening(object sender, object args)
@@ -89,23 +99,19 @@ public sealed partial class MainWindow
                 ClearNote();
                 SetVault(null);
             });
-            if (note is not null)
-            {
-                var path = Relative(vault, note.Path);
-                Add(IsPinned(vault, path) ? "Unpin current note" : "Pin current note", () =>
-                {
-                    TogglePin(vault, path);
-                    return Task.CompletedTask;
-                });
-                Add("Rename note…", RenameNoteAsync);
-                Add("Move note…", MoveNoteAsync);
-            }
         }
         var recents = preferences.Recents.Where(Directory.Exists).ToArray();
         if (recents.Length > 0)
         {
             VaultMenu.Items.Add(new MenuFlyoutSeparator());
             foreach (var path in recents) Add(path, () => OpenVaultAsync(path));
+            Add("Clear recent vaults", () =>
+            {
+                preferences.Recents.Clear();
+                preferences.Save();
+                RenderWelcome();
+                return Task.CompletedTask;
+            });
         }
 
         void Add(string label, Func<Task> action)
@@ -118,9 +124,7 @@ public sealed partial class MainWindow
 
     private async Task PickVaultAsync(bool create)
     {
-        var picker = new Windows.Storage.Pickers.FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var picker = new Microsoft.Windows.Storage.Pickers.FolderPicker(AppWindow.Id);
         var folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
         if (!create)
@@ -148,22 +152,25 @@ public sealed partial class MainWindow
         SetVault(next);
     }
 
-    private async void NewNoteClicked(object sender, RoutedEventArgs args) =>
-        await RunWorkspaceActionAsync(async () =>
-        {
-            if (vault is null || !await ConfirmChangesAsync()) return;
-            var path = vault.CreateNote(selectedFolder, note is null ? null : RelativeFolder(vault, note.Path));
-            await LoadNoteAsync(MarkdownFile.Open(path));
-            SearchBox.Text = "";
-            selectedFolder = null;
-        });
+    private async void NewNoteClicked(object sender, RoutedEventArgs args) => await RunWorkspaceActionAsync(NewNoteAsync);
 
-    private async void NewFolderClicked(object sender, RoutedEventArgs args) =>
-        await RunWorkspaceActionAsync(async () =>
-        {
-            var name = await PromptAsync("New folder", "Untitled Folder");
-            if (name is not null) vault?.CreateFolder(selectedFolder, name);
-        });
+    private async Task NewNoteAsync()
+    {
+        if (vault is null || !await ConfirmChangesAsync()) return;
+        var path = vault.CreateNote(selectedFolder, note is null ? null : RelativeFolder(vault, note.Path));
+        await LoadNoteAsync(MarkdownFile.Open(path));
+        SearchBox.Text = "";
+        selectedFolder = null;
+    }
+
+    private async void NewFolderClicked(object sender, RoutedEventArgs args) => await RunWorkspaceActionAsync(NewFolderAsync);
+
+    private async Task NewFolderAsync()
+    {
+        if (vault is null) return;
+        var name = await PromptAsync("New folder", "Untitled Folder");
+        if (name is not null) vault.CreateFolder(selectedFolder, name);
+    }
 
     private async Task<string?> PromptAsync(string title, string initialValue, string primary = "Create")
     {
@@ -181,25 +188,7 @@ public sealed partial class MainWindow
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? field.Text.Trim() : null;
     }
 
-    private async void NoteClicked(object sender, ItemClickEventArgs args)
-    {
-        if (args.ClickedItem is not ListViewItem { Tag: VaultFolder.Entry entry }) return;
-        await RunWorkspaceActionAsync(async () =>
-        {
-            if (SamePath(note?.Path, entry.Path) || !await ConfirmChangesAsync()) return;
-            await LoadNoteAsync(await Task.Run(() => MarkdownFile.Open(entry.Path)));
-        });
-        SelectCurrentNote();
-    }
-
-    private void SearchChanged(object sender, TextChangedEventArgs args) => vault?.Invalidate();
-
-    private void FolderChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (updatingLists) return;
-        selectedFolder = (FolderPicker.SelectedItem as FolderChoice)?.Path;
-        vault?.Invalidate();
-    }
+    private void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => vault?.Invalidate();
 
     private async void RefreshTick(DispatcherQueueTimer sender, object args)
     {
@@ -251,7 +240,9 @@ public sealed partial class MainWindow
             var snapshot = current.Scan();
             var scope = snapshot.Folders.Contains(folder) ? folder : null;
             var matches = snapshot.Notes.Where(entry =>
-                (scope is null || SamePath(scope, entry.Folder)) && Matches(entry)).ToArray();
+                (scope is null || SamePath(scope, entry.Folder)) && Matches(entry))
+                .Select(entry => (Entry: entry, Excerpt: current.Excerpt(entry, SamePath(entry.Path, openedPath) ? openedText : null)))
+                .ToArray();
             return (snapshot.Folders, Matches: matches, Scope: scope, Links: current.Index(snapshot, openedPath, openedText));
         });
         if (busy || closing || !ReferenceEquals(current, vault) || folder != selectedFolder || query != SearchBox.Text.Trim())
@@ -260,7 +251,6 @@ public sealed partial class MainWindow
             return;
         }
         selectedFolder = result.Scope;
-        vaultFolders = result.Folders;
         links = result.Links;
         await editor.SetNoteNamesAsync(links.Completions);
         if (busy || closing || !ReferenceEquals(current, vault) || selectedFolder != result.Scope ||
@@ -272,25 +262,9 @@ public sealed partial class MainWindow
         updatingLists = true;
         try
         {
-            var folders = new[] { new FolderChoice(null) }.Concat(result.Folders.Select(path => new FolderChoice(path))).ToArray();
-            if (FolderPicker.ItemsSource is not FolderChoice[] existing || !existing.SequenceEqual(folders))
-                FolderPicker.ItemsSource = folders;
-            else
-                folders = existing;
-            FolderPicker.SelectedItem = folders.First(choice => SamePath(choice.Path, selectedFolder));
-            var entries = result.Matches.OrderByDescending(entry => IsPinned(current, entry.Relative))
-                .ThenByDescending(entry => entry.Modified).ThenBy(entry => entry.Relative)
-                .Select(entry => (Entry: entry, Label: (IsPinned(current, entry.Relative) ? "📌 " : "") +
-                    entry.Relative + (entry.Offline ? " (online only)" : ""))).ToArray();
-            var displayed = NoteList.Items.Cast<ListViewItem>()
-                .Select(item => ((VaultFolder.Entry)item.Tag, (string)item.Content));
-            if (!entries.SequenceEqual(displayed))
-            {
-                NoteList.Items.Clear();
-                foreach (var item in entries)
-                    NoteList.Items.Add(new ListViewItem { Content = item.Label, Tag = item.Entry });
-            }
-            SelectCurrentNote();
+            UpdateFolderNavigation(result.Folders);
+            UpdateNoteList(result.Matches.Select(item =>
+                new NoteRow(item.Entry, item.Excerpt, IsPinned(current, item.Entry.Relative))), query);
         }
         finally { updatingLists = false; }
 
@@ -307,9 +281,6 @@ public sealed partial class MainWindow
             catch (UnauthorizedAccessException) { return false; }
         }
     }
-
-    private void SelectCurrentNote() => NoteList.SelectedItem = NoteList.Items.Cast<ListViewItem>()
-        .FirstOrDefault(item => item.Tag is VaultFolder.Entry entry && SamePath(entry.Path, note?.Path));
 
     private async void ResolveClicked(object sender, RoutedEventArgs args) =>
         await RunWorkspaceActionAsync(ResolveConflictAsync);
@@ -342,12 +313,26 @@ public sealed partial class MainWindow
     {
         if (busy) return;
         busy = true;
+        var previous = note;
         UpdateControls();
-        try { await action(); }
+        try
+        {
+            if (previous is not null)
+                previous.Text = await editor.PauseAndReadAsync(previous.Token) ?? previous.Text;
+            await action();
+        }
         catch (Exception error) { ShowError(error); }
         finally
         {
+            try
+            {
+                if (previous is not null) await editor.SetInteractionEnabledAsync(true);
+                if (note is not null && !ReferenceEquals(note, previous))
+                    await editor.FocusNoteAsync(CurrentMode == "reading");
+            }
+            catch (Exception error) { if (!closing) ShowError(error); }
             busy = false;
+            ScheduleAutosave();
             UpdateControls();
         }
     }
@@ -381,9 +366,4 @@ public sealed partial class MainWindow
     }
 
     private static bool SamePath(string? left, string? right) => StringComparer.OrdinalIgnoreCase.Equals(left, right);
-
-    private sealed record FolderChoice(string? Path)
-    {
-        public override string ToString() => Path ?? "All notes";
-    }
 }

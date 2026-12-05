@@ -9,6 +9,12 @@ internal sealed class VaultPreferences
 
     public List<string> Recents { get; init; } = [];
     public Dictionary<string, List<string>> Pins { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public string? OpenVault { get; set; }
+    public double SidebarWidth { get; set; } = 200;
+    public double NotesWidth { get; set; } = 265;
+    public bool SidebarHidden { get; set; }
+    public string EditorMode { get; set; } = "livePreview";
+    public string EditingMode { get; set; } = "livePreview";
 
     public static VaultPreferences Load()
     {

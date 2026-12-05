@@ -16,6 +16,8 @@ test("WebView2 receives ready and changes, and uses Ctrl-click for links", async
   await page.keyboard.insertText(" updated");
   await expect.poll(() => page.evaluate(() => window.messages.findLast(({ type }) => type === "change")))
     .toEqual({ type: "change", token: "windows", text: "[[Draft]] updated" });
+  expect(await page.evaluate(() => window.noteSnapshot("windows"))).toBe("[[Draft]] updated");
+  expect(await page.evaluate(() => window.noteSnapshot("old-token"))).toBeNull();
   await page.evaluate(() => window.setMode("reading"));
   await page.getByRole("link", { name: "Draft" }).click({ modifiers: ["Control"] });
   expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "link")))

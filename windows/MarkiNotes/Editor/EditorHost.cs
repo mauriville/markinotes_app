@@ -13,6 +13,12 @@ internal sealed class EditorHost(WebView2 view)
     public event Action<string, string>? Changed;
     public event Action<string>? LinkFollowed;
     public event Action<string, string, string>? LinkStatusRequested;
+    public event Action<string>? ShortcutInvoked;
+    public event Action<string, FormatStatus>? FormatChanged;
+    public event Action<string, NoteStatus>? StatusChanged;
+
+    internal sealed record FormatStatus(string Paragraph, string[] Active, bool Table, bool DeleteRow, bool DeleteColumn);
+    internal sealed record NoteStatus(int Words, int Characters, int Line, int Column);
 
     public async Task InitializeAsync()
     {
@@ -37,6 +43,19 @@ internal sealed class EditorHost(WebView2 view)
         };
         browser.Navigate(Page);
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await view.ExecuteScriptAsync("""
+            window.addEventListener("keydown", event => {
+              if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+              const key = event.key.toLowerCase();
+              const action = event.shiftKey
+                ? { n: "new-folder", f: "search" }[key]
+                : { n: "new-note", o: "open-vault", e: "reading", s: "save" }[key];
+              if (!action) return;
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              if (!event.repeat) window.chrome.webview.postMessage({ type: "shortcut", action });
+            }, true);
+            """);
     }
 
     public Task LoadAsync(string token, string text) =>
@@ -49,8 +68,18 @@ internal sealed class EditorHost(WebView2 view)
     public Task RevealAnchorAsync(string fragment) => CallAsync("revealAnchor", fragment);
     public Task SetInteractionEnabledAsync(bool enabled) =>
         view.ExecuteScriptAsync($"document.body.inert = {(enabled ? "false" : "true")}").AsTask();
+    public async Task<string?> PauseAndReadAsync(string token)
+    {
+        var result = await view.ExecuteScriptAsync(
+            $"document.body.inert = true; window.noteSnapshot({JsonSerializer.Serialize(token)})");
+        return JsonSerializer.Deserialize<string>(result);
+    }
+    public Task FocusNoteAsync(bool reading) => view.ExecuteScriptAsync(reading
+        ? "document.querySelector('#preview').focus({ preventScroll: true })"
+        : "document.querySelector('.cm-content')?.focus({ preventScroll: true })").AsTask();
     public Task ResolveLinkStatusAsync(string token, string id, bool missing) =>
         CallAsync("resolveLinkStatus", token, id, missing);
+    public Task ApplyFormatAsync(string token, string action) => CallAsync("applyFormat", token, action);
 
     private Task CallAsync(string function, params object[] arguments) =>
         view.ExecuteScriptAsync($"window.{function}(...{JsonSerializer.Serialize(arguments)})").AsTask();
@@ -78,7 +107,21 @@ internal sealed class EditorHost(WebView2 view)
                                     ReadString(message, "url") is { } link:
                 LinkStatusRequested?.Invoke(linkToken, id, link);
                 break;
+            case "format" when ReadString(message, "token") is { } formatToken:
+                FormatChanged?.Invoke(formatToken, new(ReadString(message, "paragraph") ?? "body",
+                    (ReadString(message, "active") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
+                    ReadString(message, "table") == "yes", ReadString(message, "deleteRow") == "yes",
+                    ReadString(message, "deleteColumn") == "yes"));
+                break;
+            case "status" when ReadString(message, "token") is { } statusToken:
+                StatusChanged?.Invoke(statusToken, new(Number("words"), Number("characters"), Number("line"), Number("column")));
+                break;
+            case "shortcut" when ReadString(message, "action") is { } action:
+                ShortcutInvoked?.Invoke(action);
+                break;
         }
+
+        int Number(string property) => int.TryParse(ReadString(message, property), out var value) ? value : 0;
     }
 
     private static string? ReadString(JsonElement message, string name) =>

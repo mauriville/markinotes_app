@@ -464,6 +464,7 @@ window.setNoteNames = (names) => {
   checkWikiLinks(editor);
   checkWikiLinks(preview);
 };
+window.noteSnapshot = (token) => token === noteToken ? view.state.sliceDoc() : null;
 window.loadNote = ({ token, text, focus }) => {
   loading = true;
   attachments.clear();

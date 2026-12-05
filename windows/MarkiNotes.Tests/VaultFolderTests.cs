@@ -50,6 +50,24 @@ public sealed class VaultFolderTests : IDisposable
         Assert.Equal(2, vault.Scan().Notes.Count);
     }
 
+    [Fact]
+    public void LocalTrashKeepsEarlierNotesWithTheSameName()
+    {
+        Put(".obsidian/app.json", """{"trashOption":"local"}""");
+        Put(".trash/Note.md", "earlier note");
+        Put("Projects/Note.md", "current note");
+        using var vault = new VaultFolder(root.FullName);
+        var source = Path.Combine(root.FullName, "Projects", "Note.md");
+
+        Assert.True(vault.UsesLocalTrash);
+        vault.MoveToLocalTrash(source);
+
+        Assert.False(File.Exists(source));
+        Assert.Equal("earlier note", File.ReadAllText(Path.Combine(root.FullName, ".trash", "Note.md")));
+        Assert.Equal("current note", File.ReadAllText(Path.Combine(root.FullName, ".trash", "Note 2.md")));
+        Assert.Empty(vault.Scan().Notes);
+    }
+
     private void Put(string relative, string text)
     {
         var path = Path.Combine(root.FullName, relative);

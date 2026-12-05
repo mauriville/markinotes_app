@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Collections.Concurrent;
 
 namespace MarkiNotes;
 
@@ -7,6 +8,7 @@ internal sealed class VaultFolder : IDisposable
 {
     private readonly FileSystemWatcher? watcher;
     private int refresh = 1;
+    private readonly ConcurrentDictionary<string, (DateTime Modified, string Text)> excerpts = new(StringComparer.OrdinalIgnoreCase);
 
     public VaultFolder(string root)
     {
@@ -31,6 +33,7 @@ internal sealed class VaultFolder : IDisposable
 
     public string Root { get; }
     public bool AlwaysUpdateLinks => ReadSettings().AlwaysUpdateLinks == true;
+    public bool UsesLocalTrash => ReadSettings().TrashOption == "local";
 
     public void Invalidate() => Interlocked.Exchange(ref refresh, 1);
     public bool TakeRefresh() => Interlocked.Exchange(ref refresh, 0) != 0;
@@ -43,6 +46,9 @@ internal sealed class VaultFolder : IDisposable
         var notes = new List<Entry>();
         var assets = new List<string>();
         ReadDirectory(Root);
+        var present = notes.Select(note => note.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in excerpts.Keys)
+            if (!present.Contains(path)) excerpts.TryRemove(path, out _);
         folders.Sort(StringComparer.OrdinalIgnoreCase);
         return new(folders, notes, assets);
 
@@ -177,6 +183,49 @@ internal sealed class VaultFolder : IDisposable
             throw new IOException("Cannot open a linked note outside the vault.");
     }
 
+    public string Excerpt(Entry entry, string? edited)
+    {
+        if (entry.Offline && edited is null) return "Online only";
+        if (edited is not null) return Preview(new StringReader(edited));
+        if (excerpts.TryGetValue(entry.Path, out var cached) && cached.Modified == entry.Modified) return cached.Text;
+        try
+        {
+            using var reader = File.OpenText(entry.Path);
+            var excerpt = Preview(reader);
+            excerpts[entry.Path] = (entry.Modified, excerpt);
+            return excerpt;
+        }
+        catch (IOException) { return ""; }
+        catch (UnauthorizedAccessException) { return ""; }
+
+        static string Preview(TextReader reader)
+        {
+            var lines = new List<string>(3);
+            for (var index = 0; index < 3 && reader.ReadLine() is { } line; index++)
+                lines.Add(line.Trim(' ', '\t', '#'));
+            var text = string.Join(' ', lines).Trim();
+            return text.Length > 100 ? text[..100] + "…" : text;
+        }
+    }
+
+    public void MoveToLocalTrash(string path)
+    {
+        VerifyNotePath(path);
+        var trash = Path.Combine(Root, ".trash");
+        Directory.CreateDirectory(trash);
+        if (File.GetAttributes(trash).HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("Cannot use a linked vault trash folder.");
+        for (var index = 1; ; index++)
+        {
+            var name = index == 1 ? Path.GetFileName(path) :
+                $"{Path.GetFileNameWithoutExtension(path)} {index}{Path.GetExtension(path)}";
+            var target = Path.Combine(trash, name);
+            try { File.Move(path, target); break; }
+            catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { }
+        }
+        Invalidate();
+    }
+
     private string CheckedFolder(string? relative)
     {
         if (string.IsNullOrEmpty(relative)) return Root;
@@ -222,7 +271,7 @@ internal sealed class VaultFolder : IDisposable
     internal sealed record Snapshot(IReadOnlyList<string> Folders, IReadOnlyList<Entry> Notes, IReadOnlyList<string> Assets);
 
     private sealed record Settings(string? NewFileLocation = null, string? NewFileFolderPath = null,
-        string[]? UserIgnoreFilters = null, bool? AlwaysUpdateLinks = null)
+        string[]? UserIgnoreFilters = null, bool? AlwaysUpdateLinks = null, string? TrashOption = null)
     {
         public bool Excludes(string path)
         {

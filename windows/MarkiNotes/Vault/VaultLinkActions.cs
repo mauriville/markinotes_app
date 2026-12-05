@@ -70,27 +70,6 @@ public sealed partial class MainWindow
         await RelocateNoteAsync(current, opened, destination);
     }
 
-    private async Task MoveNoteAsync()
-    {
-        if (vault is not { } current || note is not { } opened) return;
-        var choices = new[] { new FolderChoice(null) }.Concat(vaultFolders.Select(path => new FolderChoice(path))).ToArray();
-        var picker = new ComboBox { ItemsSource = choices, MinWidth = 240 };
-        picker.SelectedItem = choices.FirstOrDefault(choice => SamePath(choice.Path, RelativeFolder(current, opened.Path))) ?? choices[0];
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(picker, "Destination folder");
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Workspace.XamlRoot,
-            Title = "Move note",
-            Content = picker,
-            PrimaryButtonText = "Move",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || picker.SelectedItem is not FolderChoice choice) return;
-        await RelocateNoteAsync(current, opened,
-            current.NoteDestination(choice.Path, Path.GetFileName(opened.Path)));
-    }
-
     private async Task RelocateNoteAsync(VaultFolder current, MarkdownFile opened, string destination)
     {
         var source = opened.Path;
@@ -98,17 +77,7 @@ public sealed partial class MainWindow
         if (!SamePath(source, destination) && (File.Exists(destination) || Directory.Exists(destination)))
             throw new IOException("A file or folder already exists at the destination.");
         current.VerifyNotePath(source);
-        await editor.SetInteractionEnabledAsync(false);
-        try
-        {
-            if (opened.Dirty && !Save()) return;
-            await ApplyRelocationAsync(current, opened, source, destination);
-        }
-        finally { await editor.SetInteractionEnabledAsync(true); }
-    }
-
-    private async Task ApplyRelocationAsync(VaultFolder current, MarkdownFile opened, string source, string destination)
-    {
+        if (opened.Dirty && !Save()) return;
         var plan = await Task.Run(() => PrepareRelocation(current, source, destination));
         var rewrite = plan.Updates.Count != 0;
         if (rewrite && !current.AlwaysUpdateLinks)

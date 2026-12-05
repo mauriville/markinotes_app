@@ -1,12 +1,12 @@
 # Windows
 
-The Windows 11 preview opens local Markdown vaults and individual UTF-8 Markdown files using the shared editor in WebView2. It supports Source, Live Preview, and Reading.
+The Windows 11 app opens local Markdown vaults using the shared editor in WebView2. Its three-pane workspace has a folder tree, a notes list with previews, and an editor with native formatting and status controls.
 
-Use **Vault → Open vault…** to choose an existing folder, or **Create vault…** to create one inside a folder you select. The sidebar lets you browse folders, search note names and contents, and create notes. The Vault menu also lists recent vaults and lets you pin the current note. For Obsidian vaults, MarkiNotes reads `.obsidian/app.json` for new-note location and ignore filters.
+Choose **Open vault…** to open an existing folder, or **Create vault…** to create one inside a folder you select. Search note names and contents in the title bar. Use the notes list’s right-click menu to pin, rename, move, or trash a note. The **Vaults** menu lists recent vaults, and MarkiNotes reopens the last vault on startup. In Obsidian vaults, it honors the new-note location, ignore filters, and local trash preference.
 
-Use **Save** to write edits. Clean notes reload when their file changes. If you have unsaved edits, **Resolve disk change…** lets you reload from disk or save your edits as a recovered copy.
+Edits save automatically. Press **Ctrl+S** to save immediately or **Ctrl+E** to toggle Reading. If your edits conflict with a disk change, use **Resolve…** in the status bar to reload from disk or save a recovered copy.
 
-Type `[[` to autocomplete note paths and Obsidian aliases. Click links in Reading or Ctrl-click wiki links in Source. Links can open a note at a heading or block anchor, and following a missing wiki link creates the note. Use **Vault → Rename note…** or **Move note…** to change the current note’s path. MarkiNotes offers to update affected links and reports any notes it couldn’t check or update. It honors Obsidian’s `alwaysUpdateLinks` setting.
+Type `[[` to autocomplete note paths and Obsidian aliases. Click links in Reading or Ctrl-click wiki links in Source. Links can open a note at a heading or block anchor, and following a missing wiki link creates the note. When you rename or move a note, MarkiNotes offers to update affected links and reports any notes it couldn’t check or update. It honors Obsidian’s `alwaysUpdateLinks` setting.
 
 Opening and embedding vault attachments and the terminal are planned for later phases.
 

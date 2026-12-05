@@ -2,8 +2,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using MarkiNotes.Editor;
-using Windows.Storage.Pickers;
-using WinRT.Interop;
+using Microsoft.UI.Dispatching;
 
 namespace MarkiNotes;
 
@@ -14,19 +13,32 @@ public sealed partial class MainWindow : Window
     private bool busy;
     private bool editorReady;
     private bool closing;
+    private readonly DispatcherQueueTimer autosave;
 
     public MainWindow()
     {
         InitializeComponent();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(WindowTitleBar);
         editor = new EditorHost(EditorView);
+        autosave = DispatcherQueue.CreateTimer();
+        autosave.Interval = TimeSpan.FromMilliseconds(450);
+        autosave.IsRepeating = false;
+        autosave.Tick += (_, _) =>
+        {
+            if (!busy && !closing && !diskConflict && note?.Dirty == true) Save();
+        };
         editor.Changed += (token, text) =>
         {
             if (note?.Token != token) return;
             note.Text = text;
+            ScheduleAutosave();
             UpdateControls();
         };
         editor.LinkFollowed += async target => await RunWorkspaceActionAsync(() => FollowLinkAsync(target));
         editor.LinkStatusRequested += LinkStatusRequested;
+        InitializeEditorControls();
+        InitializeWorkspaceLayout();
         AppWindow.Closing += WindowClosing;
         InitializeVaultWorkspace();
     }
@@ -36,53 +48,30 @@ public sealed partial class MainWindow : Window
         Workspace.Loaded -= WorkspaceLoaded;
         try
         {
+            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                var scale = Workspace.XamlRoot.RasterizationScale;
+                presenter.PreferredMinimumWidth = (int)Math.Ceiling(660 * scale);
+                presenter.PreferredMinimumHeight = (int)Math.Ceiling(420 * scale);
+            }
             await editor.InitializeAsync();
             editorReady = true;
+            RenderWelcome();
+            if (!string.IsNullOrEmpty(preferences.OpenVault) && Directory.Exists(preferences.OpenVault))
+                await RunWorkspaceActionAsync(() => OpenVaultAsync(preferences.OpenVault));
             UpdateControls();
-        }
-        catch (Exception error)
-        {
-            Status.Text = "Editor unavailable";
-            ShowError(error);
-        }
-    }
-
-    private async void OpenClicked(object sender, RoutedEventArgs args)
-    {
-        busy = true;
-        UpdateControls();
-        try
-        {
-            var picker = new FileOpenPicker();
-            picker.FileTypeFilter.Add(".md");
-            picker.FileTypeFilter.Add(".markdown");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-            var file = await picker.PickSingleFileAsync();
-            if (file is null || !await ConfirmChangesAsync()) return;
-
-            var next = MarkdownFile.Open(file.Path);
-            await LoadNoteAsync(next);
-            SetVault(null);
         }
         catch (Exception error)
         {
             ShowError(error);
         }
-        finally
-        {
-            busy = false;
-            UpdateControls();
-        }
-    }
-
-    private async void SaveClicked(object sender, RoutedEventArgs args)
-    {
-        if (!Save() && note is not null && DiskChanged(note))
-            await RunWorkspaceActionAsync(ResolveConflictAsync);
     }
 
     private bool Save()
     {
+        autosave.Stop();
+        if (note?.Dirty != true) return true;
+        if (diskConflict) return false;
         try
         {
             note?.Save();
@@ -99,74 +88,75 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void ModeChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (editorReady) await editor.SetModeAsync(CurrentMode);
-    }
-
-    private string CurrentMode => (string)((ComboBoxItem)ModePicker.SelectedItem).Tag;
-
     private async void WindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (closing) return;
-        args.Cancel = busy || note?.Dirty == true;
+        args.Cancel = busy || note is not null;
         if (busy || !args.Cancel) return;
 
         busy = true;
         UpdateControls();
         try
         {
+            if (note is { } opened) opened.Text = await editor.PauseAndReadAsync(opened.Token) ?? opened.Text;
             if (await ConfirmChangesAsync())
             {
                 closing = true;
                 Close();
             }
         }
+        catch (Exception error) { ShowError(error); }
         finally
         {
+            if (!closing)
+            {
+                try { await editor.SetInteractionEnabledAsync(true); }
+                catch (Exception error) { ShowError(error); }
+            }
             busy = false;
-            if (!closing) UpdateControls();
+            if (!closing)
+            {
+                ScheduleAutosave();
+                UpdateControls();
+            }
         }
     }
 
     private async Task<bool> ConfirmChangesAsync()
     {
-        if (note?.Dirty != true) return true;
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Workspace.XamlRoot,
-            Title = "Save changes?",
-            Content = Path.GetFileName(note.Path),
-            PrimaryButtonText = "Save",
-            SecondaryButtonText = "Discard changes",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary
-        };
-        return await dialog.ShowAsync() switch
-        {
-            ContentDialogResult.Primary => Save(),
-            ContentDialogResult.Secondary => true,
-            _ => false
-        };
+        if (Save() && !diskConflict) return true;
+        if (!diskConflict) return false;
+        await ResolveConflictAsync();
+        return !diskConflict && note?.Dirty != true;
+    }
+
+    private void ScheduleAutosave()
+    {
+        autosave.Stop();
+        if (!busy && !diskConflict && note?.Dirty == true) autosave.Start();
     }
 
     private void UpdateControls()
     {
-        OpenButton.IsEnabled = editorReady && !busy;
+        if (!editorReady)
+        {
+            WelcomeOpen.IsEnabled = false;
+            WelcomeCreate.IsEnabled = false;
+            return;
+        }
+        WelcomeOpen.IsEnabled = !busy;
+        WelcomeCreate.IsEnabled = !busy;
         VaultButton.IsEnabled = editorReady && !busy;
         VaultPane.IsHitTestVisible = !busy;
-        SaveButton.IsEnabled = !busy && note?.Dirty == true;
-        ConflictButton.Visibility = diskConflict ? Visibility.Visible : Visibility.Collapsed;
-        ConflictButton.IsEnabled = !busy;
-        ModePicker.IsEnabled = !busy && note is not null;
-        Status.Text = note is null ? vault?.Root ?? "No file open" :
-            $"{note.Path}  ·  {(diskConflict ? "Changed on disk" : note.Dirty ? "Unsaved" : "Saved")}";
+        SearchBox.IsEnabled = !busy;
+        UpdateEditorControls();
     }
 
     private void ShowError(Exception error)
     {
-        Notice.Severity = InfoBarSeverity.Error;
-        Notice.Message = error.Message;
-        Notice.IsOpen = true;
+        var bar = vault is null ? WelcomeNotice : Notice;
+        bar.Severity = InfoBarSeverity.Error;
+        bar.Message = error.Message;
+        bar.IsOpen = true;
     }
 }
