@@ -72,7 +72,8 @@ public sealed partial class MainWindow
     private void UpdateEditorControls()
     {
         var hasNote = note is not null;
-        FormattingBar.IsEnabled = !busy && hasNote && CurrentMode != "reading";
+        FormatButton.IsEnabled = ChecklistButton.IsEnabled = InsertTable.IsEnabled =
+            TableActions.IsEnabled = DiagramButton.IsEnabled = !busy && hasNote && CurrentMode != "reading";
         NoteActionsButton.IsEnabled = !busy && hasNote;
         ComposeButton.IsEnabled = NewFolderButton.IsEnabled = !busy && vault is not null;
         EditorStatus.Visibility = hasNote ? Visibility.Visible : Visibility.Collapsed;
@@ -99,9 +100,10 @@ public sealed partial class MainWindow
     private void FormatMenuOpening(object sender, object args)
     {
         FormatMenu.Items.Clear();
-        foreach (var (label, action) in new[] { ("Bold", "bold"), ("Italic", "italic"), ("Underline", "underline"),
-                     ("Strikethrough", "strike"), ("Highlight", "highlight") })
-            AddFormatItem(FormatMenu, label, action, formatting.Active.Contains(action));
+        foreach (var (label, action, shortcut) in new[] { ("Bold", "bold", "Ctrl+B"), ("Italic", "italic", "Ctrl+I"),
+                     ("Underline", "underline", "Ctrl+U"), ("Strikethrough", "strike", "Ctrl+Shift+S"),
+                     ("Highlight", "highlight", "") })
+            AddFormatItem(FormatMenu, label, action, formatting.Active.Contains(action), shortcut: shortcut);
         FormatMenu.Items.Add(new MenuFlyoutSeparator());
         foreach (var (label, action) in new[] { ("Title", "title"), ("Heading", "heading"),
                      ("Subheading", "subheading"), ("Body", "body"), ("Monostyled", "mono"),
@@ -126,10 +128,12 @@ public sealed partial class MainWindow
             AddFormatItem(DiagramMenu, diagram, $"diagram:{diagram}");
     }
 
-    private void AddFormatItem(MenuFlyout menu, string label, string action, bool? selected = null, bool enabled = true)
+    private void AddFormatItem(MenuFlyout menu, string label, string action, bool? selected = null, bool enabled = true,
+        string shortcut = "")
     {
         MenuFlyoutItem item = selected is bool active ? new ToggleMenuFlyoutItem { IsChecked = active } : new MenuFlyoutItem();
         item.Text = label;
+        item.KeyboardAcceleratorTextOverride = shortcut;
         item.Tag = action;
         item.IsEnabled = enabled;
         item.Click += FormatClicked;
