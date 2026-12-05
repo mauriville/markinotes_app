@@ -384,11 +384,12 @@ final class Vault {
                 let data = Data(text.utf8)
                 try data.write(to: copy, options: .withoutOverwriting)
                 load(copy, data: data, text: text)
+                insertNote(copy, text: text)
             } else {
                 resetEditor()
                 select(selected)
             }
-            refresh()
+            scheduleScan(debounce: true)
         }
     }
 
@@ -401,8 +402,10 @@ final class Vault {
             try Data().write(to: url, options: .withoutOverwriting)
             if folder != nil, folder?.path != destination.path { folder = nil }
             query = ""
-            refresh()
+            insertFolder(destination)
+            insertNote(url, text: "")
             select(url)
+            scheduleScan(debounce: true)
         }
     }
 
@@ -411,8 +414,8 @@ final class Vault {
         perform {
             let url = destination.appendingPathComponent(name, isDirectory: true)
             try files.createDirectory(at: url, withIntermediateDirectories: false)
-            refresh()
-            folder = url
+            if insertFolder(url) { folder = url }
+            scheduleScan(debounce: true)
         }
     }
 
@@ -439,8 +442,55 @@ final class Vault {
             }
             if isPinned(url) { togglePin(url) }
             if selected == url { resetEditor() }
-            refresh()
+            if let index = notes.firstIndex(where: { $0.url.path == url.path }) {
+                notes.remove(at: index)
+                rebuildLinkNames()
+            }
+            scheduleScan(debounce: true)
         }
+    }
+
+    private func insertNote(_ url: URL, text: String) {
+        guard let root, isIndexable(url, under: root) else { return }
+        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            ?? .distantPast
+        let note = Self.makeNote(url: url, date: date, text: text)
+        if let index = notes.firstIndex(where: { $0.url.path == url.path }) {
+            notes[index] = note
+        } else {
+            let index = notes.firstIndex { $0.url.path > url.path } ?? notes.endIndex
+            notes.insert(note, at: index)
+        }
+        rebuildLinkNames()
+    }
+
+    @discardableResult
+    private func insertFolder(_ url: URL) -> Bool {
+        guard let root, isIndexable(url, under: root) else { return false }
+        var pending: [URL] = []
+        var directory = url
+        while directory.path != root.path, !folders.contains(where: { $0.path == directory.path }) {
+            pending.append(directory)
+            directory.deleteLastPathComponent()
+        }
+        if !pending.isEmpty {
+            folders = (folders + pending).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        }
+        return true
+    }
+
+    private func isIndexable(_ url: URL, under root: URL) -> Bool {
+        let path = url.standardizedFileURL.pathComponents
+        guard path.starts(with: root.pathComponents), VaultLinks.contains(url, in: root) else { return false }
+        let settings = VaultLinkSettings.read(from: root)
+        var directory = url
+        while directory.path != root.path {
+            let values = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isPackageKey])
+            if directory.lastPathComponent.hasPrefix(".") || settings.excludes(relative(directory))
+                || values?.isSymbolicLink == true || (directory != url && values?.isPackage == true) { return false }
+            directory.deleteLastPathComponent()
+        }
+        return true
     }
 
     private func newNoteFolder(_ root: URL) throws -> URL {

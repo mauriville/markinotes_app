@@ -26,6 +26,8 @@ final class LinkUpdateTests: XCTestCase {
         XCTAssertTrue(vault.notes[0].downloading)
         vault.newNote()
         XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("Inbox/Untitled.md").path))
+        XCTAssertTrue(vault.notes.contains { $0.title == "Untitled" })
+        XCTAssertTrue(vault.folders.contains { $0.lastPathComponent == "Inbox" })
         XCTAssertTrue(vault.isMissingWikiLink("note:New%20idea"))
         let created = try XCTUnwrap(vault.follow("note:New%20idea"))
         XCTAssertEqual(created.lastPathComponent, "New idea.md")
