@@ -22,11 +22,27 @@ enum EditorMode: String, CaseIterable, Identifiable {
 
 @main
 struct MarkiNotesApp: App {
-    @State private var vault = Vault()
+    @State private var vault: Vault
     @State private var showTerminal = false
     @AppStorage("editorMode") private var editorMode = EditorMode.livePreview
     @AppStorage("lastEditingMode") private var lastEditingMode = EditorMode.livePreview
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    init() {
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if let path = environment["MARKINOTES_UI_TEST_VAULT"],
+           let id = environment["MARKINOTES_UI_TEST_ID"], UUID(uuidString: id) != nil,
+           let defaults = UserDefaults(suiteName: "local.markinotes.mac.UITest.\(id)") {
+            defaults.set(path, forKey: "openVault")
+            _vault = State(initialValue: Vault(defaults: defaults))
+            _editorMode = AppStorage(wrappedValue: .livePreview, "editorMode", store: defaults)
+            _lastEditingMode = AppStorage(wrappedValue: .livePreview, "lastEditingMode", store: defaults)
+            return
+        }
+        #endif
+        _vault = State(initialValue: Vault())
+    }
 
     var body: some Scene {
         Window("MarkiNotes", id: "main") {

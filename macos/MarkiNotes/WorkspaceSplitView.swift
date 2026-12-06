@@ -141,6 +141,7 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
                 return NSTrackingSeparatorToolbarItem(identifier: identifier, splitView: splitView, dividerIndex: 1)
             case Self.searchID:
                 let field = NSSearchField(string: vault.query)
+                field.setAccessibilityIdentifier("vault-search")
                 field.placeholderString = "Search notes"
                 field.delegate = self
                 field.target = self

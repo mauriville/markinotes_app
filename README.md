@@ -26,6 +26,8 @@ For macOS builds, install Xcode, XcodeGen, and Node.js with npm. Run these comma
 
 For the first browser test run, install the Playwright runtimes with `cd editor && npm ci && npx playwright install webkit chromium`.
 
+Quit any running copy of MarkiNotes, then run `make mac-ui` from a logged-in macOS desktop to exercise the built app with XCUITest. The test creates a temporary 5,000-note vault, uses a separate preferences domain, and saves screenshots in the `.xcresult` under `build/Logs/Test/`.
+
 ## Branding
 
 Edit `branding/logo.svg`, then run `make icons` on macOS (requires Python 3 and `sips`). Commit the regenerated macOS asset catalog and Windows `.ico` with the artwork changes. Normal builds use these committed assets.

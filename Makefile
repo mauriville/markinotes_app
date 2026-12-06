@@ -1,4 +1,4 @@
-.PHONY: build editor icons mac win run test
+.PHONY: build editor icons mac mac-ui win run test
 
 build: mac
 
@@ -16,6 +16,9 @@ mac: editor
 	# Refresh Launch Services when an incremental build updates bundle resources.
 	touch build/Build/Products/Debug/MarkiNotes.app
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f build/Build/Products/Debug/MarkiNotes.app
+
+mac-ui: mac
+	cd macos && xcodebuild -scheme MarkiNotesUI -configuration Debug -destination 'platform=macOS,arch=$(shell uname -m)' -derivedDataPath ../build -skipPackagePluginValidation test
 
 run: build
 	open build/Build/Products/Debug/MarkiNotes.app

@@ -44,6 +44,19 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: 6.0
         CODE_SIGN_IDENTITY: "-"
+  MarkiNotesUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [MarkiNotesUITests]
+    dependencies:
+      - target: MarkiNotes
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: local.markinotes.mac.UITests
+        TEST_TARGET_NAME: MarkiNotes
+        SWIFT_VERSION: 6.0
+        CODE_SIGN_IDENTITY: "-"
 schemes:
   MarkiNotes:
     build:
@@ -52,3 +65,10 @@ schemes:
         MarkiNotesTests: [test]
     test:
       targets: [MarkiNotesTests]
+  MarkiNotesUI:
+    build:
+      targets:
+        MarkiNotes: all
+        MarkiNotesUITests: [test]
+    test:
+      targets: [MarkiNotesUITests]
