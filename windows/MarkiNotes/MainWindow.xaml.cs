@@ -13,6 +13,7 @@ public sealed partial class MainWindow : Window
     private bool busy;
     private bool editorReady;
     private bool closing;
+    private bool pendingClose;
     private readonly DispatcherQueueTimer autosave;
 
     public MainWindow()
@@ -69,12 +70,15 @@ public sealed partial class MainWindow : Window
         {
             var parent = (Grid)EditorView.Parent;
             var slot = parent.Children.IndexOf(EditorView);
+            var failed = EditorView;
             var next = new WebView2 { Visibility = Visibility.Collapsed };
-            Grid.SetRow(next, Grid.GetRow(EditorView));
-            editor.ReplaceFailedView(next);
+            Grid.SetRow(next, Grid.GetRow(failed));
+            // Take the failed browser out of the tree before closing it: a closed WebView2 that still
+            // receives focus makes WinUI throw from inside its focus handler and terminate the app.
             parent.Children.RemoveAt(slot);
             parent.Children.Insert(slot, next);
             EditorView = next;
+            editor.ReplaceFailedView(next, failed);
             await StartEditorAsync();
         }
         catch (Exception error) { ShowEditorStartupError(error); }
@@ -137,8 +141,16 @@ public sealed partial class MainWindow : Window
     private async void WindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (closing) return;
-        args.Cancel = busy || note is not null;
-        if (busy || !args.Cancel) return;
+        TraceClose($"close requested busy={busy} note={(note is null ? "none" : note.Path)} dirty={note?.Dirty} conflict={diskConflict}");
+        if (busy)
+        {
+            // A workspace action is running; close once it finishes instead of ignoring the request.
+            args.Cancel = true;
+            pendingClose = true;
+            return;
+        }
+        args.Cancel = note is not null;
+        if (!args.Cancel) return;
 
         busy = true;
         UpdateControls();
@@ -194,9 +206,22 @@ public sealed partial class MainWindow : Window
 
     private void ShowError(Exception error)
     {
+        TraceClose($"error {error.GetType().Name}: {error.Message}");
         var bar = vault is null ? WelcomeNotice : Notice;
         bar.Severity = InfoBarSeverity.Error;
         bar.Message = error.Message;
         bar.IsOpen = true;
+    }
+
+    private static void TraceClose(string message)
+    {
+        if (Environment.GetEnvironmentVariable("MARKINOTES_TRACE") != "1") return;
+        try
+        {
+            File.AppendAllText(Path.Combine(AppData.DirectoryPath, "session.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }

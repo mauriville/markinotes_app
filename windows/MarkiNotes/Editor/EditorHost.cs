@@ -49,10 +49,12 @@ internal sealed class EditorHost(WebView2 view)
         await InstallShortcutsAsync();
     }
 
-    public void ReplaceFailedView(WebView2 next)
+    public void ReplaceFailedView(WebView2 next, WebView2 failed)
     {
-        Close();
+        ready?.TrySetCanceled();
+        media.Clear();
         view = next;
+        failed.Close();
     }
 
     public void Close()

@@ -23,29 +23,21 @@
     <TerminalWeb>$(MSBuildProjectDirectory)\Terminal\web</TerminalWeb>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="$(ApplicationIcon)" CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ApplicationIcon)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <EditorSource Include="$(EditorDirectory)\*.js;$(EditorDirectory)\*.html;$(EditorDirectory)\*.css;$(EditorDirectory)\package*.json" />
-    <Content Include="$(EditorDirectory)\dist\index.html;$(EditorDirectory)\dist\mermaid.min.js" Link="editor\%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(TerminalWeb)\index.html;$(TerminalWeb)\terminal.js;$(TerminalWeb)\terminal.css"
-             Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(TerminalWeb)\node_modules\@xterm\xterm\lib\xterm.js;$(TerminalWeb)\node_modules\@xterm\xterm\css\xterm.css;$(TerminalWeb)\node_modules\@xterm\addon-fit\lib\addon-fit.js;$(TerminalWeb)\node_modules\@xterm\addon-web-links\lib\addon-web-links.js"
-             Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(TerminalWeb)\node_modules\@xterm\xterm\LICENSE" Link="terminal\licenses\xterm.txt"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(TerminalWeb)\node_modules\@xterm\addon-fit\LICENSE" Link="terminal\licenses\addon-fit.txt"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(TerminalWeb)\node_modules\@xterm\addon-web-links\LICENSE" Link="terminal\licenses\addon-web-links.txt"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(EditorDirectory)\dist\index.html;$(EditorDirectory)\dist\mermaid.min.js" Link="editor\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\index.html;$(TerminalWeb)\terminal.js;$(TerminalWeb)\terminal.css" Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\xterm\lib\xterm.js;$(TerminalWeb)\node_modules\@xterm\xterm\css\xterm.css;$(TerminalWeb)\node_modules\@xterm\addon-fit\lib\addon-fit.js;$(TerminalWeb)\node_modules\@xterm\addon-web-links\lib\addon-web-links.js" Link="terminal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\xterm\LICENSE" Link="terminal\licenses\xterm.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\addon-fit\LICENSE" Link="terminal\licenses\addon-fit.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TerminalWeb)\node_modules\@xterm\addon-web-links\LICENSE" Link="terminal\licenses\addon-web-links.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
   </ItemGroup>
-  <Target Name="RestoreEditor" Inputs="$(EditorDirectory)\package-lock.json;$(EditorDirectory)\package.json"
-          Outputs="$(EditorDirectory)\node_modules\.package-lock.json">
+  <Target Name="RestoreEditor" Inputs="$(EditorDirectory)\package-lock.json;$(EditorDirectory)\package.json" Outputs="$(EditorDirectory)\node_modules\.package-lock.json">
     <Exec WorkingDirectory="$(EditorDirectory)" Command="npm ci" />
   </Target>
-  <Target Name="BuildEditor" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEditor"
-          Inputs="@(EditorSource)" Outputs="$(EditorDirectory)\dist\index.html;$(EditorDirectory)\dist\mermaid.min.js">
+  <Target Name="BuildEditor" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEditor" Inputs="@(EditorSource)" Outputs="$(EditorDirectory)\dist\index.html;$(EditorDirectory)\dist\mermaid.min.js">
     <Exec WorkingDirectory="$(EditorDirectory)" Command="npm run build" />
   </Target>
   <Target Name="PublishXamlResources" AfterTargets="ComputeFilesToPublish">
@@ -57,9 +49,7 @@
       </ResolvedFileToPublish>
     </ItemGroup>
   </Target>
-  <Target Name="RestoreTerminal" BeforeTargets="PrepareForBuild"
-          Inputs="$(TerminalWeb)\package-lock.json;$(TerminalWeb)\package.json"
-          Outputs="$(TerminalWeb)\node_modules\.package-lock.json">
+  <Target Name="RestoreTerminal" BeforeTargets="PrepareForBuild" Inputs="$(TerminalWeb)\package-lock.json;$(TerminalWeb)\package.json" Outputs="$(TerminalWeb)\node_modules\.package-lock.json">
     <Exec WorkingDirectory="$(TerminalWeb)" Command="npm ci" />
   </Target>
 </Project>

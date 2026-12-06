@@ -72,7 +72,9 @@ $env:MARKINOTES_DATA_DIR = Join-Path (Split-Path $fixture) "AppData"
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:MARKINOTES_DATA_DIR "WebView2"
 $app = Join-Path $releasePath "MarkiNotes.exe"
 $p = $null
+$appWindow = [IntPtr]::Zero
 $terminalPids = @()
+$forcedShutdown = $false
 $sub = [Windows.Automation.TreeScope]::Descendants
 $all = [Windows.Automation.Condition]::TrueCondition
 
@@ -130,6 +132,7 @@ try {
         $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     }
     $welcome = Find-Ui { $_.Current.AutomationId -eq "WelcomeOpen" -and $_.Current.IsEnabled }
+    $appWindow = $p.MainWindowHandle
     if ($VerifySingleInstance) {
         [void][UiSmoke]::ShowWindow($p.MainWindowHandle,6)
         $second = Start-Process $app -WorkingDirectory $releasePath -PassThru
@@ -255,8 +258,11 @@ try {
     }
 } finally {
     if ($null -ne $p -and !$p.HasExited) {
-        $null = $p.CloseMainWindow()
-        if (!$p.WaitForExit(3500)) {
+        if ($appWindow -eq [IntPtr]::Zero) { $null = $p.CloseMainWindow() }
+        else { [void][UiSmoke]::PostMessage($appWindow, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) } # WM_CLOSE
+        $closeTimeout = if ($env:MARKINOTES_SMOKE_CLOSE_TIMEOUT) { [int]$env:MARKINOTES_SMOKE_CLOSE_TIMEOUT } else { 3500 }
+        if (!$p.WaitForExit($closeTimeout)) {
+            $forcedShutdown = $true
             taskkill.exe /PID $p.Id /T /F | Out-Null
             $null = $p.WaitForExit(3500)
         }
@@ -269,6 +275,8 @@ try {
     $env:MARKINOTES_DATA_DIR = $originalData
     $env:WEBVIEW2_USER_DATA_FOLDER = $originalWebViewData
 }
+if ($forcedShutdown) { throw "MarkiNotes did not close normally after the smoke test." }
+if ($p.ExitCode -ne 0) { throw "MarkiNotes exited with code $($p.ExitCode)." }
 if ($terminalPids.Count -ne 0) {
     foreach ($pidToCheck in $terminalPids) {
         $process = Get-Process -Id $pidToCheck -ErrorAction SilentlyContinue

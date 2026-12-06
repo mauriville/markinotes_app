@@ -2,10 +2,7 @@ using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Data.Pdf;
-using Windows.Graphics.Imaging;
 using Windows.Storage;
-using Windows.Storage.Streams;
 
 namespace MarkiNotes;
 
@@ -146,27 +143,25 @@ public sealed partial class MainWindow
     {
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(path);
-            var pdf = await PdfDocument.LoadFromFileAsync(file);
-            if (pdf.PageCount == 0) return (null, null);
-            using var page = pdf.GetPage(0);
-            var size = page.Size;
-            var scale = Math.Min(700 / size.Width, 900 / size.Height);
-            using var output = new InMemoryRandomAccessStream();
-            await page.RenderToStreamAsync(output, new PdfPageRenderOptions
+            return await Task.Run(() =>
             {
-                DestinationWidth = (uint)Math.Clamp(size.Width * scale, 1, 700),
-                DestinationHeight = (uint)Math.Clamp(size.Height * scale, 1, 900),
-                BitmapEncoderId = BitmapEncoder.PngEncoderId
-            });
-            output.Seek(0);
-            using var stream = output.AsStreamForRead();
-            using var bytes = new MemoryStream();
-            await stream.CopyToAsync(bytes);
-            return ("data:image/png;base64," + Convert.ToBase64String(bytes.ToArray()), (int)pdf.PageCount);
+                // PDFium renders on the CPU. Windows.Data.Pdf holds graphics objects that can hang
+                // process shutdown on some display drivers, so it is not used here.
+                var bytes = File.ReadAllBytes(path);
+                var pages = PDFtoImage.Conversion.GetPageCount(bytes);
+                if (pages == 0) return ((string?)null, (int?)null);
+                using var bitmap = PDFtoImage.Conversion.ToImage(bytes, 0);
+                using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
+                using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
+                using var png = new MemoryStream();
+                data.SaveTo(png);
+                return ("data:image/png;base64," + Convert.ToBase64String(png.ToArray()), (int?)pages);
+            }).WaitAsync(TimeSpan.FromSeconds(20));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or TimeoutException)
         {
+            TraceClose($"pdf preview failed: {error.GetType().Name}: {error.Message}");
             return (null, null);
         }
     }

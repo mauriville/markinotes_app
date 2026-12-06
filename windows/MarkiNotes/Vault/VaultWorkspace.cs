@@ -32,6 +32,9 @@ public sealed partial class MainWindow
             vault = null;
             terminal.Close();
             editor.Close();
+            TraceClose("workspace closed");
+            // WinUI can keep the message loop alive after the last window closes; exit after the event returns.
+            DispatcherQueue.TryEnqueue(() => Application.Current.Exit());
         };
     }
 
@@ -340,6 +343,11 @@ public sealed partial class MainWindow
             busy = false;
             ScheduleAutosave();
             UpdateControls();
+            if (pendingClose && !closing)
+            {
+                pendingClose = false;
+                Close();
+            }
         }
     }
 
