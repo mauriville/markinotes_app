@@ -19,7 +19,10 @@ test("WebView2 receives ready and changes, and uses Ctrl-click for links", async
   expect(await page.evaluate(() => window.noteSnapshot("windows"))).toBe("[[Draft]] updated");
   expect(await page.evaluate(() => window.noteSnapshot("old-token"))).toBeNull();
   await page.evaluate(() => window.setMode("reading"));
-  await page.getByRole("link", { name: "Draft" }).click({ modifiers: ["Control"] });
+  const link = page.getByRole("link", { name: "Draft" });
+  await expect(link).toBeVisible();
+  // Chromium on macOS turns a physical Ctrl-click into a context-menu event.
+  await link.dispatchEvent("click", { ctrlKey: true });
   expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "link")))
     .toEqual({ type: "link", url: "note:Draft", reveal: "true" });
 });
