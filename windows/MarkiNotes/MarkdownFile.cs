@@ -8,6 +8,7 @@ internal sealed class MarkdownFile
     private static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
     private byte[] savedBytes;
     private string savedText;
+    private DateTime savedWriteTime;
     private readonly bool hasBom;
     private readonly string lineEnding;
 
@@ -15,6 +16,7 @@ internal sealed class MarkdownFile
     {
         Path = path;
         savedBytes = bytes;
+        savedWriteTime = new FileInfo(path).LastWriteTimeUtc;
         hasBom = bytes.AsSpan().StartsWith(Bom);
         var text = Utf8.GetString(bytes.AsSpan(hasBom ? Bom.Length : 0));
         lineEnding = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
@@ -35,9 +37,22 @@ internal sealed class MarkdownFile
         Path = destination;
     }
 
+    /// <summary>Cheap check first: only reads the file when its size or timestamp moved.</summary>
     public bool HasChangedOnDisk()
     {
-        try { return !File.ReadAllBytes(Path).AsSpan().SequenceEqual(savedBytes); }
+        try
+        {
+            var file = new FileInfo(Path);
+            if (!file.Exists) return true;
+            if (file.Length == savedBytes.LongLength && file.LastWriteTimeUtc == savedWriteTime) return false;
+            var bytes = File.ReadAllBytes(Path);
+            if (bytes.AsSpan().SequenceEqual(savedBytes))
+            {
+                savedWriteTime = file.LastWriteTimeUtc;
+                return false;
+            }
+            return true;
+        }
         catch (FileNotFoundException) { return true; }
         catch (DirectoryNotFoundException) { return true; }
     }
@@ -93,6 +108,7 @@ internal sealed class MarkdownFile
             File.Replace(temporary, Path, null);
             savedBytes = bytes;
             savedText = Text;
+            savedWriteTime = new FileInfo(Path).LastWriteTimeUtc;
         }
         finally
         {

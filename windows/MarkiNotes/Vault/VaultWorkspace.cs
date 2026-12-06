@@ -40,11 +40,13 @@ public sealed partial class MainWindow
 
     private async Task LoadNoteAsync(MarkdownFile next)
     {
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         await editor.SetModeAsync(CurrentMode);
         EditorView.Visibility = Visibility.Visible;
         note = next;
         ResetEditorStatus();
         await editor.LoadAsync(next.Token, next.Text);
+        TraceClose($"note loaded '{Path.GetFileName(next.Path)}' characters={next.Text.Length} in {stopwatch.ElapsedMilliseconds}ms");
         diskConflict = false;
         EmptyState.Visibility = Visibility.Collapsed;
         Notice.IsOpen = false;
@@ -205,7 +207,9 @@ public sealed partial class MainWindow
         try
         {
             var current = vault;
-            if (current is not null && (current.TakeRefresh() || DateTime.UtcNow >= nextFullScan))
+            // The file watcher drives refreshes. Polling is only a fallback for folders it cannot watch.
+            var poll = current is not null && current.NeedsPolling && DateTime.UtcNow >= nextFullScan;
+            if (current is not null && (current.TakeRefresh() || poll))
             {
                 nextFullScan = DateTime.UtcNow.AddSeconds(10);
                 await RefreshVaultAsync(current);
@@ -245,12 +249,14 @@ public sealed partial class MainWindow
         var openedText = note?.Text;
         var result = await Task.Run(() =>
         {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var snapshot = current.Scan();
             var scope = snapshot.Folders.Contains(folder) ? folder : null;
             var matches = snapshot.Notes.Where(entry =>
                 (scope is null || SamePath(scope, entry.Folder)) && Matches(entry))
                 .Select(entry => (Entry: entry, Excerpt: current.Excerpt(entry, SamePath(entry.Path, openedPath) ? openedText : null)))
                 .ToArray();
+            TraceClose($"refresh query='{query}' notes={snapshot.Notes.Count} matches={matches.Length} in {stopwatch.ElapsedMilliseconds}ms");
             return (snapshot.Folders, Matches: matches, Scope: scope, Links: current.Index(snapshot, openedPath, openedText));
         });
         if (busy || closing || !ReferenceEquals(current, vault) || folder != selectedFolder || query != SearchBox.Text.Trim())

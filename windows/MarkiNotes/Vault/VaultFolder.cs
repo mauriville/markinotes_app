@@ -9,6 +9,7 @@ internal sealed partial class VaultFolder : IDisposable
     private readonly FileSystemWatcher? watcher;
     private int refresh = 1;
     private readonly ConcurrentDictionary<string, (DateTime Modified, string Text)> excerpts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (DateTime Modified, string[] Aliases)> aliasCache = new(StringComparer.OrdinalIgnoreCase);
 
     public VaultFolder(string root)
     {
@@ -34,6 +35,8 @@ internal sealed partial class VaultFolder : IDisposable
     public string Root { get; }
     public bool AlwaysUpdateLinks => ReadSettings().AlwaysUpdateLinks == true;
     public bool UsesLocalTrash => ReadSettings().TrashOption == "local";
+    /// <summary>True when file watching is unavailable and the caller must poll.</summary>
+    public bool NeedsPolling => watcher is null;
 
     public void Invalidate() => Interlocked.Exchange(ref refresh, 1);
     public bool TakeRefresh() => Interlocked.Exchange(ref refresh, 0) != 0;
@@ -49,6 +52,8 @@ internal sealed partial class VaultFolder : IDisposable
         var present = notes.Select(note => note.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var path in excerpts.Keys)
             if (!present.Contains(path)) excerpts.TryRemove(path, out _);
+        foreach (var path in aliasCache.Keys)
+            if (!present.Contains(path)) aliasCache.TryRemove(path, out _);
         folders.Sort(StringComparer.OrdinalIgnoreCase);
         return new(folders, notes, assets);
 
@@ -121,10 +126,16 @@ internal sealed partial class VaultFolder : IDisposable
             StringComparer.OrdinalIgnoreCase), snapshot.Assets);
 
     // Index online-only notes by name without opening their content.
-    private static string[] AliasesFromDisk(Entry note)
+    private string[] AliasesFromDisk(Entry note)
     {
         if (note.Offline) return [];
-        try { return VaultLinks.ReadAliases(File.ReadAllText(note.Path)); }
+        if (aliasCache.TryGetValue(note.Path, out var cached) && cached.Modified == note.Modified) return cached.Aliases;
+        try
+        {
+            var aliases = VaultLinks.ReadAliases(File.ReadAllText(note.Path));
+            aliasCache[note.Path] = (note.Modified, aliases);
+            return aliases;
+        }
         catch (IOException) { return []; }
         catch (UnauthorizedAccessException) { return []; }
     }

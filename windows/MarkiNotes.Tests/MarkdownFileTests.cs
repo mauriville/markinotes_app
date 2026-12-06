@@ -8,6 +8,18 @@ public sealed class MarkdownFileTests : IDisposable
     private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("markinotes-");
 
     [Fact]
+    public void UnchangedNoteIsNotReportedAsChangedEvenWithANewTimestamp()
+    {
+        var path = Path.Combine(folder.FullName, "Note.md");
+        File.WriteAllText(path, "same text");
+        var note = MarkdownFile.Open(path);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(5));
+        Assert.False(note.HasChangedOnDisk());
+        File.WriteAllText(path, "different text");
+        Assert.True(note.HasChangedOnDisk());
+    }
+
+    [Fact]
     public void SavePreservesUtf8BomAndCrLf()
     {
         var path = Path.Combine(folder.FullName, "Note.md");

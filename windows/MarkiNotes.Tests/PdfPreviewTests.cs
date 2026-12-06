@@ -1,6 +1,8 @@
 using Xunit;
 using Xunit.Abstractions;
 
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
+
 namespace MarkiNotes;
 
 public sealed class PdfPreviewTests(ITestOutputHelper output)
