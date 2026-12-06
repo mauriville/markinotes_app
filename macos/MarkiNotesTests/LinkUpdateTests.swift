@@ -2,6 +2,23 @@ import XCTest
 @testable import MarkiNotes
 
 final class LinkUpdateTests: XCTestCase {
+    func testSettingsCacheRefreshesWhenConfigIsReplacedOrDeleted() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = root.appendingPathComponent(".obsidian", isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let config = directory.appendingPathComponent("app.json")
+        let cache = VaultSettingsCache()
+        XCTAssertNil(cache.read(from: root).newFileLocation)
+        try Data(#"{"newFileLocation":"root"}"#.utf8).write(to: config, options: .atomic)
+        XCTAssertEqual(cache.read(from: root).newFileLocation, "root")
+        try Data(#"{"newFileLocation":"folder"}"#.utf8).write(to: config, options: .atomic)
+        XCTAssertEqual(cache.read(from: root).newFileLocation, "folder")
+        try files.removeItem(at: config)
+        XCTAssertNil(cache.read(from: root).newFileLocation)
+    }
+
     @MainActor
     func testObsidianNoteLocationExclusionsMissingLinksAndLocalTrash() throws {
         let files = FileManager.default

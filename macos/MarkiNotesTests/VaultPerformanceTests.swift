@@ -26,6 +26,14 @@ final class VaultPerformanceTests: XCTestCase {
         let note = try XCTUnwrap(vault.notes.first(where: { $0.title == "Original" }))
         vault.select(note.url)
 
+        var isolatedSaves: [Double] = []
+        for iteration in 0..<5 {
+            vault.edit("Isolated save \(iteration)", token: vault.editorToken)
+            let start = ContinuousClock.now
+            XCTAssertTrue(vault.flush())
+            isolatedSaves.append(milliseconds(since: start))
+            try await Task.sleep(for: .milliseconds(600))
+        }
         var saves: [Double] = []
         var searches: [Double] = []
         var renames: [Double] = []
@@ -66,6 +74,7 @@ final class VaultPerformanceTests: XCTestCase {
             XCTAssertEqual(vault.selected?.lastPathComponent, destination.lastPathComponent, vault.error ?? "")
         }
         print("Vault benchmark (ms): save \(saves); search including debounce \(searches); rename \(renames); longest main-actor gap during rename \(renameMainActorGaps)")
+        print("Vault benchmark (ms): saves without rename \(isolatedSaves)")
     }
 
     private func milliseconds(since start: ContinuousClock.Instant) -> Double {

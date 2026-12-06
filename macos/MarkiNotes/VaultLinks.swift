@@ -22,9 +22,40 @@ struct VaultLinkSettings: Decodable {
 
     static func read(from root: URL) -> Self {
         let config = root.appendingPathComponent(".obsidian/app.json")
-        guard VaultLinks.contains(config, in: root),
-              let data = try? Data(contentsOf: config),
-              let settings = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        guard VaultLinks.contains(config, in: root) else { return Self() }
+        return decode(at: config) ?? Self()
+    }
+
+    fileprivate static func decode(at config: URL) -> Self? {
+        guard let data = try? Data(contentsOf: config) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+}
+
+final class VaultSettingsCache: @unchecked Sendable {
+    private struct Version: Equatable {
+        let path: String
+        let modified: Date
+        let size: UInt64
+        let inode: UInt64
+    }
+
+    private let lock = NSLock()
+    private var cached: (Version, VaultLinkSettings)?
+
+    func read(from root: URL) -> VaultLinkSettings {
+        let config = root.appendingPathComponent(".obsidian/app.json")
+        let resolved = config.resolvingSymlinksInPath()
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path),
+              let date = attributes[.modificationDate] as? Date,
+              let size = attributes[.size] as? NSNumber,
+              let inode = attributes[.systemFileNumber] as? NSNumber else { return .init() }
+        let version = Version(path: resolved.path, modified: date, size: size.uint64Value, inode: inode.uint64Value)
+        // Validate containment even on hits: a symlink could now point outside this vault.
+        guard VaultLinks.contains(resolved, in: root) else { return .init() }
+        if let hit = lock.withLock({ cached }), hit.0 == version { return hit.1 }
+        guard let settings = VaultLinkSettings.decode(at: resolved) else { return .init() }
+        lock.withLock { cached = (version, settings) }
         return settings
     }
 }
