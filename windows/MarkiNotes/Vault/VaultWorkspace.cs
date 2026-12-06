@@ -15,8 +15,10 @@ public sealed partial class MainWindow
     private bool updatingLists;
     private bool diskConflict;
     private VaultLinks? links;
-    private DispatcherQueueTimer? searchDebounce;
+    private DispatcherQueueTimer? searchRefresh;
     private string[]? sentNoteNames;
+    private IReadOnlyList<VaultFolder.Match> searchDocuments = [];
+    private bool searchHasContent;
     private IReadOnlyList<string> vaultFolders = [];
 
     private void InitializeVaultWorkspace()
@@ -205,14 +207,15 @@ public sealed partial class MainWindow
 
     private void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) { vault?.Invalidate(); return; }
-        // Wait for a pause in typing so a long query is not scanned on every keystroke.
-        searchDebounce ??= DispatcherQueue.CreateTimer();
-        searchDebounce.Stop();
-        searchDebounce.Interval = TimeSpan.FromMilliseconds(220);
-        searchDebounce.IsRepeating = false;
-        searchDebounce.Tick += (_, _) => vault?.Invalidate();
-        searchDebounce.Start();
+        if (!searchHasContent)
+        {
+            // Contents are not cached yet: one background refresh loads them, then typing filters in memory.
+            vault?.Invalidate();
+            return;
+        }
+        EnsureSearchTimer();
+        searchRefresh!.Stop();
+        searchRefresh.Start();
     }
 
     private async void RefreshTick(DispatcherQueueTimer sender, object args)
@@ -276,9 +279,11 @@ public sealed partial class MainWindow
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var snapshot = current.Scan();
             var scope = snapshot.Folders.Contains(folder) ? folder : null;
-            var matches = snapshot.Notes.Where(entry =>
-                (scope is null || SamePath(scope, entry.Folder)) && Matches(entry))
-                .Select(entry => (Entry: entry, Excerpt: current.Excerpt(entry, SamePath(entry.Path, openedPath) ? openedText : null)))
+            var matches = snapshot.Notes.Where(entry => scope is null || SamePath(scope, entry.Folder))
+                .Select(entry => new VaultFolder.Match(entry,
+                    current.Excerpt(entry, SamePath(entry.Path, openedPath) ? openedText : null),
+                    // Content is only needed for searching; load it when a query is active.
+                    query.Length == 0 ? null : current.Content(entry, SamePath(entry.Path, openedPath) ? openedText : null)))
                 .ToArray();
             TraceClose($"refresh query='{query}' notes={snapshot.Notes.Count} matches={matches.Length} in {stopwatch.ElapsedMilliseconds}ms");
             return (snapshot.Folders, Matches: matches, Scope: scope, Links: current.Index(snapshot, openedPath, openedText));
@@ -288,6 +293,9 @@ public sealed partial class MainWindow
             current.Invalidate();
             return;
         }
+        EnsureSearchTimer();
+        searchDocuments = result.Matches;
+        searchHasContent = query.Length != 0;
         selectedFolder = result.Scope;
         links = result.Links;
         // Autocomplete names rarely change; sending thousands of them on every refresh is wasteful.
@@ -303,27 +311,46 @@ public sealed partial class MainWindow
             current.Invalidate();
             return;
         }
+        ApplyFilter(result.Folders, query);
+    }
+
+    /// <summary>Re-filters the cached scan without touching the disk.</summary>
+    private void EnsureSearchTimer() => searchRefresh ??= StartSearchTimer();
+
+    private DispatcherQueueTimer StartSearchTimer()
+    {
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(120);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => ApplyFilter(vaultFolders, SearchBox.Text.Trim());
+        return timer;
+    }
+
+    private void ApplyFilter(IReadOnlyList<string> folders, string query)
+    {
+        if (vault is not { } current) return;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var scope = selectedFolder;
+        var matches = new List<NoteRow>();
+        foreach (var match in searchDocuments)
+        {
+            if (!SamePath(scope, match.Entry.Folder) && scope is not null) continue;
+            if (query.Length != 0 && !Matches(match, query)) continue;
+            matches.Add(new NoteRow(match.Entry, match.Excerpt, IsPinned(current, match.Entry.Relative)));
+        }
+        TraceClose($"filter query='{query}' matches={matches.Count} in {stopwatch.ElapsedMilliseconds}ms");
         updatingLists = true;
         try
         {
-            UpdateFolderNavigation(result.Folders);
-            UpdateNoteList(result.Matches.Select(item =>
-                new NoteRow(item.Entry, item.Excerpt, IsPinned(current, item.Entry.Relative))), query);
+            UpdateFolderNavigation(folders);
+            UpdateNoteList(matches, query);
         }
         finally { updatingLists = false; }
 
-        bool Matches(VaultFolder.Entry entry)
-        {
-            if (entry.Relative.Contains(query, StringComparison.OrdinalIgnoreCase)) return true;
-            if (entry.Offline) return false;
-            try
-            {
-                var text = SamePath(entry.Path, openedPath) ? openedText : File.ReadAllText(entry.Path);
-                return text?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
-            }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-        }
+        static bool Matches(VaultFolder.Match match, string query) =>
+            match.Entry.Relative.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            (!match.Entry.Offline && match.Text is { } text &&
+             text.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
 
     private async void ResolveClicked(object sender, RoutedEventArgs args) =>

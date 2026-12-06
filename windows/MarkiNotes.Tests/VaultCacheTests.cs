@@ -49,6 +49,23 @@ public sealed class VaultCacheTests : IDisposable
         Assert.Single(vault.Scan().Notes);
     }
 
+    [Fact]
+    public void CachedContentFollowsChangesAndDeletions()
+    {
+        var path = Note("Search.md", "# First body");
+        using var vault = new VaultFolder(root.FullName);
+        var entry = vault.Scan().Notes.Single();
+        Assert.Contains("First body", vault.Content(entry, null));
+
+        Note("Search.md", "# Second body");
+        var updated = vault.Scan().Notes.Single();
+        Assert.Contains("Second body", vault.Content(updated, null));
+        Assert.DoesNotContain("First body", vault.Content(updated, null));
+
+        File.Delete(path);
+        Assert.Empty(vault.Scan().Notes);
+    }
+
     private string Note(string relative, string text)
     {
         var path = Path.Combine(root.FullName, relative);

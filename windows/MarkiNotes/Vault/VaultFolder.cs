@@ -8,8 +8,12 @@ internal sealed partial class VaultFolder : IDisposable
 {
     private readonly FileSystemWatcher? watcher;
     private int refresh = 1;
-    private readonly ConcurrentDictionary<string, (DateTime Modified, string Text)> excerpts = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (DateTime Modified, string[] Aliases)> aliasCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (DateTime Modified, string Text)> excerpts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CachedNote> contentCache = new(StringComparer.OrdinalIgnoreCase);
+    private const long MaxCachedNoteBytes = 1_000_000;
+    private const long MaxCacheCharacters = 64_000_000;
+    private long cachedBytes;
 
     public VaultFolder(string root)
     {
@@ -50,10 +54,12 @@ internal sealed partial class VaultFolder : IDisposable
         var assets = new List<string>();
         ReadDirectory(Root);
         var present = notes.Select(note => note.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in excerpts.Keys)
-            if (!present.Contains(path)) excerpts.TryRemove(path, out _);
         foreach (var path in aliasCache.Keys)
             if (!present.Contains(path)) aliasCache.TryRemove(path, out _);
+        foreach (var path in excerpts.Keys)
+            if (!present.Contains(path)) excerpts.TryRemove(path, out _);
+        foreach (var path in contentCache.Keys)
+            if (!present.Contains(path) && contentCache.TryRemove(path, out var stale)) cachedBytes -= stale.Text.Length;
         folders.Sort(StringComparer.OrdinalIgnoreCase);
         return new(folders, notes, assets);
 
@@ -77,6 +83,7 @@ internal sealed partial class VaultFolder : IDisposable
                          item.Extension.Equals(".markdown", StringComparison.OrdinalIgnoreCase))
                 {
                     notes.Add(new(relative, item.FullName, item.LastWriteTimeUtc, offline));
+                    if (!offline) Prime(item.FullName, item.LastWriteTimeUtc);
                 }
                 else assets.Add(item.FullName);
             }
@@ -201,27 +208,64 @@ internal sealed partial class VaultFolder : IDisposable
     public string Excerpt(Entry entry, string? edited)
     {
         if (entry.Offline && edited is null) return "Online only";
-        if (edited is not null) return Preview(new StringReader(edited));
+        if (edited is not null) return Preview(edited);
         if (excerpts.TryGetValue(entry.Path, out var cached) && cached.Modified == entry.Modified) return cached.Text;
         try
         {
             using var reader = File.OpenText(entry.Path);
-            var excerpt = Preview(reader);
+            var head = new char[512];
+            var read = reader.ReadBlock(head, 0, head.Length);
+            var excerpt = Preview(new string(head, 0, read));
             excerpts[entry.Path] = (entry.Modified, excerpt);
             return excerpt;
         }
         catch (IOException) { return ""; }
         catch (UnauthorizedAccessException) { return ""; }
 
-        static string Preview(TextReader reader)
+        static string Preview(string text)
         {
             var lines = new List<string>(3);
+            using var reader = new StringReader(text);
             for (var index = 0; index < 3 && reader.ReadLine() is { } line; index++)
                 lines.Add(line.Trim(' ', '\t', '#'));
-            var text = string.Join(' ', lines).Trim();
-            return text.Length > 100 ? text[..100] + "…" : text;
+            var joined = string.Join(' ', lines).Trim();
+            return joined.Length > 100 ? joined[..100] + "…" : joined;
         }
     }
+
+    /// <summary>
+    /// Note text for searching. Cached by path and modified time; very large notes are not cached.
+    /// </summary>
+    public string? Content(Entry entry, string? edited)
+    {
+        if (edited is not null) return edited;
+        if (entry.Offline) return null;
+        if (contentCache.TryGetValue(entry.Path, out var cached) && cached.Modified == entry.Modified)
+            return cached.Text;
+        try
+        {
+            var file = new FileInfo(entry.Path);
+            if (file.Length > MaxCachedNoteBytes) return null;
+            var content = File.ReadAllText(entry.Path);
+            if (contentCache.TryGetValue(entry.Path, out var old)) cachedBytes -= old.Text.Length;
+            contentCache[entry.Path] = new CachedNote(entry.Modified, content);
+            cachedBytes += content.Length;
+            while (cachedBytes > MaxCacheCharacters && contentCache.Count > 1)
+            {
+                var oldest = contentCache.Aggregate((left, right) => left.Value.Modified <= right.Value.Modified ? left : right);
+                if (contentCache.TryRemove(oldest.Key, out var removed)) cachedBytes -= removed.Text.Length;
+            }
+            return content;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>True when <see cref="Content"/> would have to read the file for this note.</summary>
+    public bool NeedsContent(Entry entry) =>
+        !entry.Offline && !(contentCache.TryGetValue(entry.Path, out var cached) && cached.Modified == entry.Modified);
+
+    private sealed record CachedNote(DateTime Modified, string Text);
 
     public void MoveToLocalTrash(string path)
     {
@@ -239,6 +283,31 @@ internal sealed partial class VaultFolder : IDisposable
             catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { }
         }
         Invalidate();
+    }
+
+    /// <summary>
+    /// Reads a changed note once so its aliases and preview are ready for the next refresh.
+    /// </summary>
+    private void Prime(string path, DateTime modified)
+    {
+        if (aliasCache.TryGetValue(path, out var aliases) && aliases.Modified == modified &&
+            excerpts.TryGetValue(path, out var excerpt) && excerpt.Modified == modified) return;
+        try
+        {
+            using var reader = File.OpenText(path);
+            var head = new char[512];
+            var read = reader.ReadBlock(head, 0, head.Length);
+            var text = new string(head, 0, read);
+            var lines = new List<string>(3);
+            using (var preview = new StringReader(text))
+                for (var index = 0; index < 3 && preview.ReadLine() is { } line; index++)
+                    lines.Add(line.Trim(' ', '\t', '#'));
+            var joined = string.Join(' ', lines).Trim();
+            excerpts[path] = (modified, joined.Length > 100 ? joined[..100] + "…" : joined);
+            aliasCache[path] = (modified, VaultLinks.ReadAliases(text));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private string CheckedFolder(string? relative)
@@ -284,6 +353,9 @@ internal sealed partial class VaultFolder : IDisposable
     }
 
     internal sealed record Snapshot(IReadOnlyList<string> Folders, IReadOnlyList<Entry> Notes, IReadOnlyList<string> Assets);
+
+    /// <summary>A note with the preview and searchable text already loaded.</summary>
+    internal sealed record Match(Entry Entry, string Excerpt, string? Text);
 
     private sealed record Settings(string? NewFileLocation = null, string? NewFileFolderPath = null,
         string[]? UserIgnoreFilters = null, bool? AlwaysUpdateLinks = null, string? TrashOption = null,
