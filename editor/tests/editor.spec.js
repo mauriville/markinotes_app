@@ -59,6 +59,40 @@ test("WebView2 inserts dropped files at the original drop position", async ({ pa
   expect(await page.evaluate(() => window.noteSnapshot("drop"))).toBe("![report.pdf](attachments/report.pdf)Start\nEnd");
 });
 
+test("outside edits merge without losing the caret or undo history", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.messages = [];
+    window.webkit = { messageHandlers: { editor: { postMessage: (message) => window.messages.push(message) } } };
+  });
+  await page.goto(pageURL);
+  await page.evaluate(() => {
+    window.setMode("source");
+    window.loadNote({ token: "merge", text: "One\nTwo\nThree", focus: true });
+  });
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("ControlOrMeta+Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" typed");
+
+  // The file gains a line at the end while the caret sits on line two.
+  const typed = await page.evaluate(() => window.noteSnapshot("merge"));
+  await page.evaluate(current => window.updateNote({
+    token: "merge", text: `${current}\nFour`, expected: current
+  }), typed);
+  await page.keyboard.type("!");
+  expect(await page.evaluate(() => window.noteSnapshot("merge"))).toBe("One\nTwo typed!\nThree\nFour");
+
+  // Merges are not undo steps, so undo only walks back the typing and never removes the merged line.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await page.evaluate(() => window.noteSnapshot("merge"))).toBe("One\nTwo\nThree\nFour");
+
+  await page.evaluate(() => window.updateNote({ token: "merge", text: "Changed", expected: "Something else" }));
+  expect(await page.evaluate(() => window.messages.findLast(({ type }) => type === "external-conflict")))
+    .toEqual({ type: "external-conflict", token: "merge", text: "One\nTwo\nThree\nFour" });
+});
+
 test("shows a missing wiki link without changing its click target", async ({ page }) => {
   await page.goto(pageURL);
   await page.evaluate(() => {

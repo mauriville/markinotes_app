@@ -20,24 +20,27 @@ public sealed partial class MainWindow
     {
         if (vault is not { } current || closing) return;
         var visible = TerminalPane.Visibility != Visibility.Visible;
-        SetTerminalVisible(visible);
         if (!visible)
         {
+            // Move focus off the terminal before it is hidden: WinUI's WebView2 focus handler
+            // throws when it tries to move focus into a collapsed view, which kills the process.
             if (note is not null)
             {
-                EditorView.Focus(FocusState.Programmatic);
+                if (CanFocus(EditorView)) EditorView.Focus(FocusState.Programmatic);
                 await editor.FocusNoteAsync(CurrentMode == "reading");
             }
             else NoteList.Focus(FocusState.Programmatic);
+            SetTerminalVisible(false);
             return;
         }
 
+        SetTerminalVisible(true);
         RestartTerminalButton.IsEnabled = false;
         try
         {
             await terminal.InitializeAsync();
             if (closing || !ReferenceEquals(vault, current) || TerminalPane.Visibility != Visibility.Visible) return;
-            TerminalView.Focus(FocusState.Programmatic);
+            if (CanFocus(TerminalView)) TerminalView.Focus(FocusState.Programmatic);
             terminal.Show(TerminalDirectory(current));
             RestartTerminalButton.IsEnabled = true;
         }
@@ -54,7 +57,7 @@ public sealed partial class MainWindow
         if (vault is not { } current) return;
         var directory = TerminalDirectory(current);
         terminal.Restart(directory);
-        TerminalView.Focus(FocusState.Programmatic);
+        if (CanFocus(TerminalView)) TerminalView.Focus(FocusState.Programmatic);
         terminal.Show(directory);
     }
 

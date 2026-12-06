@@ -59,6 +59,8 @@ public sealed partial class MainWindow
         note = null;
         autosave.Stop();
         diskConflict = false;
+        // Leave the editor before it is collapsed; hiding a focused WebView2 upsets WinUI's focus handling.
+        if (EditorView.Visibility == Visibility.Visible) NoteList.Focus(FocusState.Programmatic);
         EditorView.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = Visibility.Visible;
         UpdateControls();
@@ -233,8 +235,17 @@ public sealed partial class MainWindow
                     diskConflict = true;
                     return;
                 }
-                if (File.Exists(opened.Path)) await LoadNoteAsync(MarkdownFile.Open(opened.Path));
-                else ClearNote();
+                if (!File.Exists(opened.Path))
+                {
+                    ClearNote();
+                    return;
+                }
+                var previous = opened.Text;
+                await Task.Run(opened.Reload);
+                if (opened.Text == previous) return;
+                // Merge the outside edit into the open document so the caret and undo history survive.
+                await editor.UpdateAsync(opened.Token, opened.Text, previous);
+                diskConflict = false;
             });
         }
         catch (Exception error) { if (!closing) ShowError(error); }
@@ -357,8 +368,16 @@ public sealed partial class MainWindow
         }
     }
 
-    private static bool DiskChanged(MarkdownFile opened)
+    /// <summary>The editor saw different text than expected while merging an outside edit.</summary>
+    private void ExternalEditConflict(string token, string text)
     {
+        if (closing || note?.Token != token) return;
+        note.Text = text;
+        diskConflict = true;
+        UpdateControls();
+    }
+
+    private static bool DiskChanged(MarkdownFile opened)    {
         try { return opened.HasChangedOnDisk(); }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }

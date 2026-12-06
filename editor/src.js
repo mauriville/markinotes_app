@@ -524,8 +524,7 @@ window.resolveLinkStatus = (token, id, missing) => {
   }
 };
 
-window.setNoteNames = (names) => {
-  noteNames = names;
+window.setNoteNames = (names) => {  noteNames = names;
   clearPendingLinks();
   checkWikiLinks(editor);
   checkWikiLinks(preview);
@@ -593,8 +592,22 @@ window.updateNote = ({ token, text, expected }) => {
   scheduleStatus(view);
 };
 
-function renderReading() {
-  preview.innerHTML = renderMarkdown(view.state.doc.toString());
+// The host pauses input while it changes the note from disk; returning focus keeps typing natural.
+let pausedFocus = false;
+window.pauseForHost = (token) => {
+  pausedFocus = editor.contains(document.activeElement) || preview.contains(document.activeElement);
+  document.body.inert = true;
+  return token === noteToken ? view.state.sliceDoc() : null;
+};
+window.resumeForHost = () => {
+  document.body.inert = false;
+  if (!pausedFocus) return;
+  pausedFocus = false;
+  if (!preview.hidden) preview.focus({ preventScroll: true });
+  else view.focus();
+};
+
+function renderReading() {  preview.innerHTML = renderMarkdown(view.state.doc.toString());
   loadImages(preview);
 }
 

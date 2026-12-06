@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
         };
         editor.LinkFollowed += async (target, reveal) => await RunWorkspaceActionAsync(() => FollowLinkAsync(target, reveal));
         editor.LinkStatusRequested += LinkStatusRequested;
+        editor.ExternalConflict += ExternalEditConflict;
         InitializeAttachments();
         InitializeEditorControls();
         InitializeWorkspaceLayout();
@@ -71,6 +72,9 @@ public sealed partial class MainWindow : Window
             var parent = (Grid)EditorView.Parent;
             var slot = parent.Children.IndexOf(EditorView);
             var failed = EditorView;
+            // Never close a WebView2 while XAML focus could still move into it; that throws inside
+            // WinUI's focus handler and terminates the process.
+            if (failed.FocusState != FocusState.Unfocused) FocusAwayFromWebView();
             var next = new WebView2 { Visibility = Visibility.Collapsed };
             Grid.SetRow(next, Grid.GetRow(failed));
             // Take the failed browser out of the tree before closing it: a closed WebView2 that still
@@ -213,8 +217,19 @@ public sealed partial class MainWindow : Window
         bar.IsOpen = true;
     }
 
-    private static void TraceClose(string message)
+    /// <summary>Parks keyboard focus somewhere that cannot upset WinUI's WebView2 focus handling.</summary>
+    private void FocusAwayFromWebView()
     {
+        if (NoteList.Visibility == Visibility.Visible && NoteList.Items.Count > 0) NoteList.Focus(FocusState.Programmatic);
+        else if (WelcomeOpen.IsLoaded) WelcomeOpen.Focus(FocusState.Programmatic);
+        else SidebarToggle.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>A WebView2 can only take focus once its controller exists and it is visible.</summary>
+    private static bool CanFocus(WebView2 view) =>
+        view.IsLoaded && view.Visibility == Visibility.Visible && view.ActualHeight > 0 && view.CoreWebView2 is not null;
+
+    private static void TraceClose(string message)    {
         if (Environment.GetEnvironmentVariable("MARKINOTES_TRACE") != "1") return;
         try
         {

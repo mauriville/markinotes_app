@@ -12,6 +12,7 @@ internal sealed class EditorHost(WebView2 view)
     private readonly VaultMedia media = new();
 
     public event Action<string, string>? Changed;
+    public event Action<string, string>? ExternalConflict;
     public event Action<string, bool>? LinkFollowed;
     public event Action<string, string, string>? LinkStatusRequested;
     public event Action<string>? ShortcutInvoked;
@@ -101,19 +102,20 @@ internal sealed class EditorHost(WebView2 view)
     public Task LoadAsync(string token, string text) =>
         view.ExecuteScriptAsync($"window.loadNote({JsonSerializer.Serialize(new { token, text, focus = true })})").AsTask();
 
+    /// <summary>Applies an outside edit as a minimal change so the caret and undo history survive.</summary>
+    public Task UpdateAsync(string token, string text, string expected) =>
+        view.ExecuteScriptAsync($"window.updateNote({JsonSerializer.Serialize(new { token, text, expected })})").AsTask();
+
     public Task SetModeAsync(string mode) =>
         view.ExecuteScriptAsync($"window.setMode({JsonSerializer.Serialize(mode)})").AsTask();
 
     public Task SetNoteNamesAsync(string[] names) => CallAsync("setNoteNames", (object)names);
     public Task RevealAnchorAsync(string fragment) => CallAsync("revealAnchor", fragment);
     public Task SetInteractionEnabledAsync(bool enabled) =>
-        view.ExecuteScriptAsync($"document.body.inert = {(enabled ? "false" : "true")}").AsTask();
-    public async Task<string?> PauseAndReadAsync(string token)
-    {
-        var result = await view.ExecuteScriptAsync(
-            $"document.body.inert = true; window.noteSnapshot({JsonSerializer.Serialize(token)})");
-        return JsonSerializer.Deserialize<string>(result);
-    }
+        enabled ? CallAsync("resumeForHost") : view.ExecuteScriptAsync("document.body.inert = true").AsTask();
+    public async Task<string?> PauseAndReadAsync(string token) =>
+        JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync(
+            $"window.pauseForHost(...{JsonSerializer.Serialize(new object?[] { token })})"));
     public Task FocusNoteAsync(bool reading) => view.ExecuteScriptAsync(reading
         ? "document.querySelector('#preview').focus({ preventScroll: true })"
         : "document.querySelector('.cm-content')?.focus({ preventScroll: true })").AsTask();
@@ -149,6 +151,10 @@ internal sealed class EditorHost(WebView2 view)
             case "change" when ReadString(message, "token") is { } token &&
                                ReadString(message, "text") is { } text:
                 Changed?.Invoke(token, text);
+                break;
+            case "external-conflict" when ReadString(message, "token") is { } conflictToken &&
+                                          ReadString(message, "text") is { } conflictText:
+                ExternalConflict?.Invoke(conflictToken, conflictText);
                 break;
             case "link" when ReadString(message, "url") is { } target:
                 LinkFollowed?.Invoke(target, ReadString(message, "reveal") == "true");

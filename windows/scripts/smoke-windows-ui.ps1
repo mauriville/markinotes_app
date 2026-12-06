@@ -1,6 +1,6 @@
 param([string]$Release = "build/windows", [string]$Screenshot = "build/windows-workspace.png", [switch]$VerifyConflict,
       [switch]$VerifyTitleBar, [string]$NormalScreenshot, [switch]$VerifyAttachment, [switch]$VerifySingleInstance,
-      [switch]$VerifyStartupRetry, [switch]$VerifyTerminal, [switch]$VerifyEditor)
+      [switch]$VerifyStartupRetry, [switch]$VerifyTerminal, [switch]$VerifyEditor, [switch]$VerifyExternalEdit)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
 Add-Type @"
@@ -255,6 +255,21 @@ try {
         $editorRow.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         node (Join-Path $PSScriptRoot "verify-windows-editor.mjs") $env:MARKINOTES_SMOKE_CDP
         if ($LASTEXITCODE -ne 0) { throw "Shared editor verification failed." }
+    }
+    if ($VerifyExternalEdit) {
+        if (!$env:MARKINOTES_SMOKE_CDP) { throw "Set MARKINOTES_SMOKE_CDP and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for external-edit verification." }
+        $externalRow = Find-Ui { $_.Current.Name -eq "Sprint plan" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem }
+        $externalRow.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 400
+        node (Join-Path $PSScriptRoot "verify-windows-external-edit.mjs") $env:MARKINOTES_SMOKE_CDP $sample
+        if ($LASTEXITCODE -ne 0) { throw "External edit verification failed." }
+        $deadline = (Get-Date).AddSeconds(10)
+        do {
+            Start-Sleep -Milliseconds 150
+            $saved = ([string](Get-Content -LiteralPath $sample -Raw -ErrorAction SilentlyContinue)).Contains("typed-in-app")
+        } while (!$saved -and (Get-Date) -lt $deadline)
+        if (!$saved) { throw "The merged note was not saved." }
+        "Outside edits merged without reloading the note, and the merged text was saved."
     }
 } finally {
     if ($null -ne $p -and !$p.HasExited) {

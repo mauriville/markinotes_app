@@ -18,10 +18,20 @@ try {
   await run("Write-Output ('kept:' + $marki)");
   await waitForLine("kept:markinotes-ok");
   await run("$child = Start-Process powershell.exe -NoNewWindow -PassThru -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 120'");
-  await run("Write-Output ('terminal-pids:' + $PID + ',' + $child.Id)");
-  const line = await waitForLine("terminal-pids:", /^terminal-pids:(\d+),(\d+)$/);
-  const [, shell, child] = /^terminal-pids:(\d+),(\d+)$/.exec(line);
-  await writeFile(process.argv[3], JSON.stringify([Number(shell), Number(child)]));
+  let shell = 0;
+  let child = 0;
+  for (let attempt = 0; attempt < 3 && !child; attempt++) {
+    await run("Write-Output ('terminal-pids:' + $PID + ',' + [int]$child.Id)");
+    const line = await waitForLine(/^terminal-pids:(\d+),(\d+)$/).catch(() => null);
+    const match = line && /^terminal-pids:(\d+),(\d+)$/.exec(line);
+    if (match?.[2] !== "0") {
+      shell = Number(match[1]);
+      child = Number(match[2]);
+      break;
+    }
+  }
+  if (!child) throw new Error(`PowerShell child process was not reported: ${await buffer()}`);
+  await writeFile(process.argv[3], JSON.stringify([shell, child]));
   console.log("PowerShell ran a command and retained its session while the panel was hidden.");
 
   async function run(command) {
@@ -30,14 +40,23 @@ try {
     await page.keyboard.press("Enter");
   }
   async function waitForLine(text, pattern = null) {
+    const filter = typeof text === "string" ? { text, pattern: pattern?.source } : { text: "", pattern: text.source };
     const line = await page.waitForFunction(({ text, pattern }) => {
       const buffer = terminal.buffer.active;
       for (let i = 0; i < buffer.length; i++) {
         const row = buffer.getLine(i)?.translateToString(true).trim();
         if (pattern ? new RegExp(pattern).test(row) : row === text) return row;
       }
-    }, { text, pattern: pattern?.source });
+    }, filter, { timeout: 15000 });
     return line.jsonValue();
+  }
+  async function buffer() {
+    return page.evaluate(() => {
+      const buffer = terminal.buffer.active;
+      const rows = [];
+      for (let i = 0; i < buffer.length; i++) rows.push(buffer.getLine(i)?.translateToString(true).trimEnd());
+      return rows.filter(Boolean).slice(-20).join("\n");
+    });
   }
 } finally {
   await browser.close();

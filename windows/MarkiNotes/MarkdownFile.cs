@@ -9,19 +9,27 @@ internal sealed class MarkdownFile
     private byte[] savedBytes;
     private string savedText;
     private DateTime savedWriteTime;
-    private readonly bool hasBom;
-    private readonly string lineEnding;
+    private bool hasBom;
+    private string lineEnding;
 
     private MarkdownFile(string path, byte[] bytes)
     {
         Path = path;
+        Apply(bytes);
+    }
+
+    private void Apply(byte[] bytes)
+    {
         savedBytes = bytes;
-        savedWriteTime = new FileInfo(path).LastWriteTimeUtc;
+        savedWriteTime = new FileInfo(Path).LastWriteTimeUtc;
         hasBom = bytes.AsSpan().StartsWith(Bom);
         var text = Utf8.GetString(bytes.AsSpan(hasBom ? Bom.Length : 0));
         lineEnding = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         Text = savedText = text.Replace("\r\n", "\n").Replace('\r', '\n');
     }
+
+    /// <summary>Adopts the version currently on disk without changing the editor token.</summary>
+    public void Reload() => Apply(File.ReadAllBytes(Path));
 
     public string Path { get; private set; }
     public string Token { get; } = Guid.NewGuid().ToString();

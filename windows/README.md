@@ -48,5 +48,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=48931 --re
 powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyTerminal
 # Separately check large-note counts, Mermaid, and wiki links in WebView2.
 powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyEditor
+# Check that a note changed on disk merges in place without losing the caret or undo history.
+powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyExternalEdit
 Remove-Item Env:\MARKINOTES_SMOKE_CDP, Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 ```
