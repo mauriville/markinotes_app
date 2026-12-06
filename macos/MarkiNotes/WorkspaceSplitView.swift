@@ -41,6 +41,7 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
         private var previousToolbarStyle: NSWindow.ToolbarStyle?
         private var previousTitle: String?
         private var previousTitleVisibility: NSWindow.TitleVisibility?
+        private var hadFullSizeContentView = false
         private weak var searchField: NSSearchField?
 
         init(workspace: WorkspaceSplitView) {
@@ -88,6 +89,9 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
             previousToolbarStyle = window.toolbarStyle
             previousTitle = window.title
             previousTitleVisibility = window.titleVisibility
+            hadFullSizeContentView = window.styleMask.contains(.fullSizeContentView)
+            // The hosted AppKit panes need their frames below the window toolbar.
+            window.styleMask.remove(.fullSizeContentView)
             toolbar.displayMode = .iconOnly
             toolbar.delegate = self
             window.toolbarStyle = .unified
@@ -102,12 +106,14 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
                 if let previousToolbarStyle { window.toolbarStyle = previousToolbarStyle }
                 if let previousTitle { window.title = previousTitle }
                 if let previousTitleVisibility { window.titleVisibility = previousTitleVisibility }
+                if hadFullSizeContentView { window.styleMask.insert(.fullSizeContentView) }
             }
             installedWindow = nil
             previousToolbar = nil
             previousToolbarStyle = nil
             previousTitle = nil
             previousTitleVisibility = nil
+            hadFullSizeContentView = false
         }
 
         func update(_ workspace: WorkspaceSplitView) {

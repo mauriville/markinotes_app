@@ -29,6 +29,10 @@ final class VaultSmokeTests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         let note = editor.descendants(matching: .any).matching(identifier: "Note text").firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 15))
+        let toolbar = app.toolbars.firstMatch
+        XCTAssertTrue(toolbar.exists)
+        XCTAssertGreaterThanOrEqual(editor.frame.minY, toolbar.frame.maxY)
+        XCTAssertGreaterThanOrEqual(large.frame.minY, toolbar.frame.maxY)
         app.typeText("UiSmokeEdit")
         let largeFile = root.appendingPathComponent("Large benchmark.md")
         eventually("the large note autosaves the typed text") {
@@ -67,9 +71,12 @@ final class VaultSmokeTests: XCTestCase {
         let pdf = app.staticTexts["PDF benchmark"].firstMatch
         XCTAssertTrue(pdf.waitForExistence(timeout: 10))
         pdf.click()
+        let preview = editor.images["First page of report.pdf"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        capture("Inline PDF in Live Preview", in: app)
         app.typeKey("e", modifierFlags: .command)
-        XCTAssertTrue(editor.images["First page of report.pdf"].firstMatch.waitForExistence(timeout: 10))
-        capture("Inline PDF preview", in: app)
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        capture("Inline PDF in Reading", in: app)
 
         search("External benchmark", in: app)
         XCTAssertTrue(app.staticTexts["No matching notes"].firstMatch.waitForExistence(timeout: 10))
@@ -115,7 +122,7 @@ final class VaultSmokeTests: XCTestCase {
         let large = "# Large file\n\n" + String(repeating: paragraph, count: 1_000_000 / paragraph.utf8.count + 1)
         try Data(large.utf8).write(to: root.appendingPathComponent("Large benchmark.md"))
         try Data("This note has 50 incoming links.".utf8).write(to: root.appendingPathComponent("Rename target.md"))
-        try Data("![[report.pdf]]".utf8).write(to: root.appendingPathComponent("PDF benchmark.md"))
+        try Data("# PDF benchmark\n\n![[report.pdf]]\n".utf8).write(to: root.appendingPathComponent("PDF benchmark.md"))
         var page = CGRect(x: 0, y: 0, width: 100, height: 100)
         let pdf = try XCTUnwrap(CGContext(root.appendingPathComponent("report.pdf") as CFURL, mediaBox: &page, nil))
         pdf.beginPDFPage(nil)
