@@ -3,6 +3,27 @@ import WebKit
 @testable import MarkiNotes
 
 final class VaultFileSchemeTests: XCTestCase {
+    func testPDFPreviewRendersFirstPage() async throws {
+        let buffer = NSMutableData()
+        let consumer = try XCTUnwrap(CGDataConsumer(data: buffer as CFMutableData))
+        var page = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &page, nil))
+        for _ in 0..<2 {
+            context.beginPDFPage(nil)
+            context.fill(page)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try (buffer as Data).write(to: url)
+        let rendered = await PDFPreviewRenderer.shared.firstPage(of: url)
+        let preview = try XCTUnwrap(rendered)
+        XCTAssertEqual(preview.pages, 2)
+        XCTAssertTrue(preview.source.hasPrefix("data:image/jpeg;base64,"))
+        XCTAssertGreaterThan(preview.source.count, 100)
+    }
+
     @MainActor
     func testPDFImportUsesConfiguredFolderAndDoesNotCopyVaultFilesAgain() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

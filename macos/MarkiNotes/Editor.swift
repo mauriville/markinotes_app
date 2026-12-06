@@ -2,6 +2,23 @@ import SwiftUI
 import WebKit
 import PDFKit
 
+actor PDFPreviewRenderer {
+    static let shared = PDFPreviewRenderer()
+
+    struct Preview: Sendable {
+        let source: String
+        let pages: Int
+    }
+
+    func firstPage(of url: URL) -> Preview? {
+        guard let pdf = PDFDocument(url: url), let page = pdf.page(at: 0) else { return nil }
+        let thumbnail = page.thumbnail(of: NSSize(width: 900, height: 1_200), for: .cropBox)
+        guard let tiff = thumbnail.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+              let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { return nil }
+        return Preview(source: "data:image/jpeg;base64," + jpeg.base64EncodedString(), pages: pdf.pageCount)
+    }
+}
+
 private final class AttachmentWebView: WKWebView {
     var importFiles: (([URL], NSPoint?) -> Bool)?
 
@@ -209,27 +226,31 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
             case "attachment":
                 if let editor, let target = payload["url"], let id = payload["id"],
-                   payload["token"] == editor.token, let root = editor.vault.root {
+                   let token = payload["token"], token == editor.token, let root = editor.vault.root {
                     var details: [String: Any]?
                     if let file = editor.vault.attachmentFile(target) {
                         let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                         details = ["name": file.url.lastPathComponent, "mime": file.mime,
                                    "size": ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)]
-                        if file.mime == "application/pdf", let pdf = PDFDocument(url: file.url),
-                           let page = pdf.page(at: 0) {
-                            let preview = page.thumbnail(of: NSSize(width: 900, height: 1_200), for: .cropBox)
-                            if let tiff = preview.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-                               let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) {
-                                details?["source"] = "data:image/jpeg;base64," + jpeg.base64EncodedString()
-                                details?["pages"] = pdf.pageCount
+                        if file.mime == "application/pdf" {
+                            let metadata = details
+                            Task { [weak self] in
+                                let preview = await PDFPreviewRenderer.shared.firstPage(of: file.url)
+                                guard let self, self.editor?.vault.editorToken == token,
+                                      self.editor?.vault.root == root else { return }
+                                var details = metadata
+                                if let preview {
+                                    details?["source"] = preview.source
+                                    details?["pages"] = preview.pages
+                                }
+                                self.resolveAttachment(token: token, id: id, details: details)
                             }
+                            return
                         } else if let url = files.register(file: file.url, root: root, mime: file.mime) {
                             details?["source"] = url.absoluteString
                         }
                     }
-                    browser?.callAsyncJavaScript("window.resolveAttachment(token, id, details)",
-                        arguments: ["token": editor.token, "id": id, "details": details as Any? ?? NSNull()],
-                        in: nil, in: .page, completionHandler: nil)
+                    resolveAttachment(token: token, id: id, details: details)
                 }
             case "paste-files":
                 if payload["token"] == editor?.token,
@@ -246,6 +267,12 @@ struct MarkdownEditor: NSViewRepresentable {
                 }
             default: break
             }
+        }
+
+        private func resolveAttachment(token: String, id: String, details: [String: Any]?) {
+            browser?.callAsyncJavaScript("window.resolveAttachment(token, id, details)",
+                arguments: ["token": token, "id": id, "details": details as Any? ?? NSNull()],
+                in: nil, in: .page, completionHandler: nil)
         }
 
         private func reveal(_ fragment: String) {
