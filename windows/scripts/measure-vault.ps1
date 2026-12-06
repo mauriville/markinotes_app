@@ -88,10 +88,16 @@ try {
   $null = Wait-Trace "refresh query='Benchmark 4999'" 30
   $result.searchSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 2)
   $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("")
-  $null = Wait-Trace "refresh query='' notes=5001" 60
+  $null = Wait-Trace "refresh query='' notes=$($result.notes)" 60
 
   # Note open latency: click the first note row and wait for it to load.
-  $row = (Root).FindAll($sub,$all) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem -and $_.Current.Name -like 'Note *' } | Select -First 1
+  $until = (Get-Date).AddSeconds(30)
+  $row = $null
+  while (!$row -and (Get-Date) -lt $until) {
+    $row = (Root).FindAll($sub,$all) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem -and $_.Current.Name -like 'Note *' } | Select -First 1
+    if (!$row) { Start-Sleep -Milliseconds 100 }
+  }
+  if (!$row) { throw "No note rows appeared" }
   $clock.Restart()
   $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
   $null = Wait-Trace "note loaded" 30

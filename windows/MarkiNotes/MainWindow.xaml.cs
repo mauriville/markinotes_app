@@ -106,7 +106,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (links is { } index) await editor.SetNoteNamesAsync(index.Completions);
-            if (NoteList.SelectedItem is ListViewItem { Tag: NoteRow selected })
+            if (NoteList.SelectedItem is NoteItem selected)
                 await RunWorkspaceActionAsync(async () => { await SelectNoteAsync(selected.Entry); });
         }
         catch (Exception error) { if (!closing) ShowError(error); }

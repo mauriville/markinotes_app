@@ -15,6 +15,8 @@ public sealed partial class MainWindow
     private bool updatingLists;
     private bool diskConflict;
     private VaultLinks? links;
+    private DispatcherQueueTimer? searchDebounce;
+    private string[]? sentNoteNames;
     private IReadOnlyList<string> vaultFolders = [];
 
     private void InitializeVaultWorkspace()
@@ -75,6 +77,7 @@ public sealed partial class MainWindow
         editor.ClearMedia();
         links = null;
         vaultFolders = [];
+        sentNoteNames = null;
         if (editorReady) _ = editor.SetNoteNamesAsync([]);
         selectedFolder = null;
         SearchBox.Text = "";
@@ -200,7 +203,17 @@ public sealed partial class MainWindow
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? field.Text.Trim() : null;
     }
 
-    private void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => vault?.Invalidate();
+    private void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) { vault?.Invalidate(); return; }
+        // Wait for a pause in typing so a long query is not scanned on every keystroke.
+        searchDebounce ??= DispatcherQueue.CreateTimer();
+        searchDebounce.Stop();
+        searchDebounce.Interval = TimeSpan.FromMilliseconds(220);
+        searchDebounce.IsRepeating = false;
+        searchDebounce.Tick += (_, _) => vault?.Invalidate();
+        searchDebounce.Start();
+    }
 
     private async void RefreshTick(DispatcherQueueTimer sender, object args)
     {
@@ -277,7 +290,13 @@ public sealed partial class MainWindow
         }
         selectedFolder = result.Scope;
         links = result.Links;
-        if (editorReady) await editor.SetNoteNamesAsync(links.Completions);
+        // Autocomplete names rarely change; sending thousands of them on every refresh is wasteful.
+        var names = links.Completions;
+        if (editorReady && !(sentNoteNames is { } previous && previous.SequenceEqual(names)))
+        {
+            sentNoteNames = names;
+            await editor.SetNoteNamesAsync(names);
+        }
         if (busy || closing || !ReferenceEquals(current, vault) || selectedFolder != result.Scope ||
             query != SearchBox.Text.Trim())
         {

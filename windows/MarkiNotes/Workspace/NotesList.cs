@@ -8,77 +8,78 @@ public sealed partial class MainWindow
 {
     private sealed record NoteRow(VaultFolder.Entry Entry, string Excerpt, bool Pinned);
 
+    private readonly System.Collections.ObjectModel.ObservableCollection<NoteItem> noteItems = [];
+    private bool noteItemsBound;
+
     private void UpdateNoteList(IEnumerable<NoteRow> rows, string query)
     {
         var ordered = rows.OrderByDescending(row => row.Pinned).ThenByDescending(row => row.Entry.Modified)
             .ThenBy(row => row.Entry.Relative, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        var previous = NoteList.Items.Cast<ListViewItem>().ToDictionary(item => ((NoteRow)item.Tag).Entry.Path,
-            StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < ordered.Length; index++)
+        if (!noteItemsBound)
         {
-            var row = ordered[index];
-            if (index < NoteList.Items.Count && NoteList.Items[index] is ListViewItem { Tag: NoteRow current } &&
-                SamePath(current.Entry.Path, row.Entry.Path))
-            {
-                if (current != row) UpdateNoteRow((ListViewItem)NoteList.Items[index], row);
-                continue;
-            }
-            if (previous.TryGetValue(row.Entry.Path, out var item))
-            {
-                NoteList.Items.Remove(item);
-                if (!Equals(item.Tag, row)) UpdateNoteRow(item, row);
-            }
-            else
-            {
-                item = new ListViewItem { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                UpdateNoteRow(item, row);
-            }
-            NoteList.Items.Insert(index, item);
+            NoteList.ItemsSource = noteItems;
+            noteItemsBound = true;
         }
-        while (NoteList.Items.Count > ordered.Length) NoteList.Items.RemoveAt(ordered.Length);
+        Reconcile(ordered);
         SelectCurrentNote();
         NotesEmpty.Text = query.Length == 0 ? "No notes here yet" : "No matching notes";
         NotesEmpty.Visibility = ordered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateNoteRow(ListViewItem item, NoteRow row)
+    /// <summary>Update the bound rows in place; only rows that moved or changed are touched.</summary>
+    private void Reconcile(NoteRow[] ordered)
     {
-        var title = Path.GetFileNameWithoutExtension(row.Entry.Path);
-        var secondary = (Style)Workspace.Resources["NoteMetadata"];
-        var body = new StackPanel { Spacing = 4, Margin = new Thickness(3, 7, 3, 7) };
-        var header = new Grid { ColumnSpacing = 6 };
-        header.ColumnDefinitions.Add(new ColumnDefinition());
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(new TextBlock
+        if (noteItems.Count == ordered.Length && (ordered.Length == 0 || SameOrder()))
         {
-            Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis
-        });
-        if (row.Pinned)
-        {
-            var pin = new FontIcon { Glyph = "\uE718", FontSize = 12 };
-            Grid.SetColumn(pin, 1);
-            header.Children.Add(pin);
+            for (var index = 0; index < ordered.Length; index++)
+            {
+                var existing = noteItems[index];
+                if (!existing.Matches(ordered[index].Entry, ordered[index].Excerpt, ordered[index].Pinned))
+                    existing.Update(ordered[index].Entry, ordered[index].Excerpt, ordered[index].Pinned);
+            }
+            return;
         }
-        body.Children.Add(header);
-        body.Children.Add(new TextBlock
+
+        // Order changed: patch in place where possible, then add or remove the tail.
+        var byPath = noteItems.ToDictionary(item => item.FullPath, StringComparer.OrdinalIgnoreCase);
+        var kept = new List<NoteItem>(ordered.Length);
+        for (var index = 0; index < ordered.Length; index++)
         {
-            Text = row.Excerpt.Length == 0 ? "Empty note" : row.Excerpt, FontSize = 12,
-            MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Style = secondary
-        });
-        body.Children.Add(new TextBlock { Text = row.Entry.Modified.ToLocalTime().ToString("MMM d, yyyy"), FontSize = 11, Style = secondary });
-        item.Tag = row;
-        item.Content = body;
-        ToolTipService.SetToolTip(item, row.Entry.Relative);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, row.Pinned ? $"{title}, pinned" : title);
+            var row = ordered[index];
+            if (byPath.TryGetValue(row.Entry.Path, out var item))
+            {
+                byPath.Remove(row.Entry.Path);
+                if (!item.Matches(row.Entry, row.Excerpt, row.Pinned)) item.Update(row.Entry, row.Excerpt, row.Pinned);
+            }
+            else item = new NoteItem(row.Entry, row.Excerpt, row.Pinned);
+            kept.Add(item);
+        }
+        noteItems.Clear();
+        foreach (var item in kept) noteItems.Add(item);
+
+        bool SameOrder()
+        {
+            for (var index = 0; index < ordered.Length; index++)
+                if (!string.Equals(noteItems[index].FullPath, ordered[index].Entry.Path, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            return true;
+        }
+    }
+
+    private void NoteContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue || args.Item is not NoteItem item) return;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer, item.Description);
+        ToolTipService.SetToolTip(args.ItemContainer, item.FullPath);
         var actions = new MenuFlyout();
-        actions.Opening += (_, _) => PopulateNoteActions(actions, row.Entry);
-        item.ContextFlyout = actions;
+        actions.Opening += (_, _) => PopulateNoteActions(actions, item.Entry);
+        args.ItemContainer.ContextFlyout = actions;
     }
 
     private async void NoteSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (!editorReady || updatingLists || busy || NoteList.SelectedItem is not ListViewItem { Tag: NoteRow row }) return;
-        await RunWorkspaceActionAsync(async () => { await SelectNoteAsync(row.Entry); });
+        if (!editorReady || updatingLists || busy || NoteList.SelectedItem is not NoteItem item) return;
+        await RunWorkspaceActionAsync(async () => { await SelectNoteAsync(item.Entry); });
         SelectCurrentNote();
     }
 
@@ -102,8 +103,7 @@ public sealed partial class MainWindow
         if (!editorReady) return;
         var wasUpdating = updatingLists;
         updatingLists = true;
-        NoteList.SelectedItem = NoteList.Items.Cast<ListViewItem>().FirstOrDefault(item =>
-            item.Tag is NoteRow row && SamePath(row.Entry.Path, note?.Path));
+        NoteList.SelectedItem = noteItems.FirstOrDefault(item => SamePath(item.FullPath, note?.Path));
         updatingLists = wasUpdating;
     }
 

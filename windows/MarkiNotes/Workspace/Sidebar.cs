@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         var delete = new KeyboardAccelerator { Key = VirtualKey.Delete, ScopeOwner = NoteList };
         delete.Invoked += async (_, args) =>
         {
-            if (NoteList.SelectedItem is not ListViewItem { Tag: NoteRow row }) return;
+            if (NoteList.SelectedItem is not NoteItem row) return;
             args.Handled = true;
             await RunWorkspaceActionAsync(() => TrashNoteAsync(row.Entry));
         };
