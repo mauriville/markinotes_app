@@ -46,5 +46,7 @@ To include the PowerShell session and shutdown check, enable a loopback debuggin
 $env:MARKINOTES_SMOKE_CDP = '48931'
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=48931 --remote-debugging-address=127.0.0.1'
 powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyTerminal
+# Separately check large-note counts, Mermaid, and wiki links in WebView2.
+powershell -NoProfile -File windows/scripts/smoke-windows-ui.ps1 -VerifyEditor
 Remove-Item Env:\MARKINOTES_SMOKE_CDP, Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 ```

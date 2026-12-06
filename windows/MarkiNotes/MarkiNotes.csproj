@@ -45,7 +45,7 @@
     <Exec WorkingDirectory="$(EditorDirectory)" Command="npm ci" />
   </Target>
   <Target Name="BuildEditor" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEditor"
-          Inputs="@(EditorSource)" Outputs="$(EditorDirectory)\dist\index.html">
+          Inputs="@(EditorSource)" Outputs="$(EditorDirectory)\dist\index.html;$(EditorDirectory)\dist\mermaid.min.js">
     <Exec WorkingDirectory="$(EditorDirectory)" Command="npm run build" />
   </Target>
   <Target Name="PublishXamlResources" AfterTargets="ComputeFilesToPublish">

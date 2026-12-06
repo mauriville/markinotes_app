@@ -1,6 +1,6 @@
 param([string]$Release = "build/windows", [string]$Screenshot = "build/windows-workspace.png", [switch]$VerifyConflict,
       [switch]$VerifyTitleBar, [string]$NormalScreenshot, [switch]$VerifyAttachment, [switch]$VerifySingleInstance,
-      [switch]$VerifyStartupRetry, [switch]$VerifyTerminal)
+      [switch]$VerifyStartupRetry, [switch]$VerifyTerminal, [switch]$VerifyEditor)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing,System.Windows.Forms
 Add-Type @"
@@ -24,6 +24,12 @@ $sample = Join-Path $fixture "Sprint plan.md"
 [IO.File]::WriteAllText((Join-Path $fixture "Meeting notes.md"), "# Meeting notes`n`nCapture discussion, decisions, and next steps.")
 [IO.File]::WriteAllText((Join-Path $fixture "Projects\Roadmap.md"), "# Roadmap`n`nMilestones for the shared editor and vault.")
 $imageSource = Join-Path (Split-Path $fixture) "attachment sample.png"
+if ($VerifyEditor) {
+    if (!$env:MARKINOTES_SMOKE_CDP) { throw "Set MARKINOTES_SMOKE_CDP and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for editor verification." }
+    if (!(Test-Path (Join-Path $releasePath "editor\mermaid.min.js") -PathType Leaf)) { throw "Published Mermaid runtime is missing." }
+    [IO.File]::WriteAllText((Join-Path $fixture "Editor checks.md"), "# Editor checks`n`n[[Meeting notes]]`n`n[[Missing test note]]`n`n" + '```mermaid' + "`nflowchart TD`nA --> B`n" + '```' + "`n`n" +
+        ("This line exercises the large note word count.`n" * 3000))
+}
 if ($VerifyAttachment) {
     $sampleBitmap = New-Object Drawing.Bitmap 180,90
     $sampleGraphics = [Drawing.Graphics]::FromImage($sampleBitmap)
@@ -178,7 +184,7 @@ try {
     $deadline = (Get-Date).AddSeconds(5)
     do {
         Start-Sleep -Milliseconds 150
-        $saved = [IO.File]::ReadAllText($sample).StartsWith("- [ ] Sprint plan")
+        $saved = ([string](Get-Content -LiteralPath $sample -Raw -ErrorAction SilentlyContinue)).StartsWith("- [ ] Sprint plan")
     } while (!$saved -and (Get-Date) -lt $deadline)
     if (!$saved) { throw "Formatting was not autosaved: $([IO.File]::ReadAllText($sample))" }
     "Opened a vault, loaded a note, applied checklist formatting, and verified autosave."
@@ -201,7 +207,7 @@ try {
         $deadline = (Get-Date).AddSeconds(8)
         do {
             Start-Sleep -Milliseconds 150
-            $saved = [IO.File]::ReadAllText($sample).Contains("attachments/attachment%20sample.png")
+            $saved = (Get-Content -LiteralPath $sample -Raw -ErrorAction SilentlyContinue) -like "*attachments/attachment%20sample.png*"
         } while (!$saved -and (Get-Date) -lt $deadline)
         if (!$saved) { throw "Attachment was not inserted: $([IO.File]::ReadAllText($sample))" }
         $copy = Join-Path $fixture "attachments\attachment sample.png"
@@ -240,6 +246,12 @@ try {
         $keep.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         $copy = Find-Ui { $_.Current.Name -eq "Sprint plan (Recovered)" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem }
         "Disk conflict opened automatically and preserved both versions."
+    }
+    if ($VerifyEditor) {
+        $editorRow = Find-Ui { $_.Current.Name -eq "Editor checks" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem }
+        $editorRow.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        node (Join-Path $PSScriptRoot "verify-windows-editor.mjs") $env:MARKINOTES_SMOKE_CDP
+        if ($LASTEXITCODE -ne 0) { throw "Shared editor verification failed." }
     }
 } finally {
     if ($null -ne $p -and !$p.HasExited) {
