@@ -54,6 +54,7 @@ final class Vault {
     private let searchCache = SearchTextCache()
     private let settingsCache = VaultSettingsCache()
     private var isApplyingRelocation = false
+    private var terminationReply: ((Bool) -> Void)?
     private(set) var visibleNotes: [Note] = []
     private var displayedSearch: VaultSearch?
     private var isOpeningVault = false
@@ -419,6 +420,12 @@ final class Vault {
             self.error = error.localizedDescription
             return false
         }
+    }
+
+    func deferTerminationWhileWriting(_ reply: @escaping (Bool) -> Void) -> Bool {
+        guard isApplyingRelocation else { return false }
+        if terminationReply == nil { terminationReply = reply }
+        return true
     }
 
     func resolveConflict(keepEdits: Bool) {
@@ -893,6 +900,10 @@ final class Vault {
             progress.cancel()
             isCheckingLinks = false
             isRelocating = false
+            if let reply = terminationReply {
+                terminationReply = nil
+                reply(flush())
+            }
         }
         let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
         let cache = settingsCache

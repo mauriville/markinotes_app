@@ -101,7 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var vault: Vault?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        vault?.flush() == false ? .terminateCancel : .terminateNow
+        if vault?.deferTerminationWhileWriting({ shouldTerminate in
+            sender.reply(toApplicationShouldTerminate: shouldTerminate)
+        }) == true {
+            return .terminateLater
+        }
+        return vault?.flush() == false ? .terminateCancel : .terminateNow
     }
 }
 

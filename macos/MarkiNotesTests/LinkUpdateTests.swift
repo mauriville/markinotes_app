@@ -162,6 +162,46 @@ final class LinkUpdateTests: XCTestCase {
         XCTAssertTrue(vault.error?.contains("Old.md") == true)
     }
 
+    @MainActor
+    func testTerminationWaitsForRelocationWritesAndSavesPendingEdit() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? files.removeItem(at: root)
+        }
+        try Data("Original".utf8).write(to: root.appendingPathComponent("Original.md"))
+        for index in 0..<50 {
+            try Data("[[Original]]".utf8).write(to: root.appendingPathComponent("Link \(index).md"))
+        }
+        let vault = Vault(defaults: defaults)
+        vault.open(root, background: false)
+        defer { vault.close() }
+        let source = try XCTUnwrap(vault.notes.first { $0.title == "Original" }?.url)
+        let destination = source.deletingLastPathComponent().appendingPathComponent("Renamed.md")
+        vault.select(source)
+
+        var reply: Bool?
+        var quitRequest: Task<Void, Never>?
+        await vault.relocate(source, to: destination) { _, _ in
+            // The main actor runs this when relocation suspends for its disk writes.
+            quitRequest = Task {
+                let deferred = vault.deferTerminationWhileWriting { reply = $0 }
+                XCTAssertTrue(deferred)
+                XCTAssertNil(reply)
+                vault.edit("Typed while writing", token: vault.editorToken)
+            }
+            return .update
+        }
+        await quitRequest?.value
+        XCTAssertEqual(reply, true)
+        XCTAssertEqual(try String(contentsOf: destination, encoding: .utf8), "Typed while writing")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Link 49.md"), encoding: .utf8), "[[Renamed]]")
+    }
+
     func testRenameRewritesPartiallyEncodedLink() {
         let source = root.appendingPathComponent("Old Note.md")
         let destination = root.appendingPathComponent("New Note.md")
