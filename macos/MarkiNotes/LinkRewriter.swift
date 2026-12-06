@@ -67,8 +67,10 @@ struct LinkRewriter {
         """#)
 
     func rewrite(_ text: String, in note: URL) -> (text: String, count: Int) {
+        // Every supported link begins with an opening square bracket.
+        guard text.utf8.contains(0x5b) else { return (text, 0) }
         // A URL may percent-encode any subset of its characters.
-        if note != source, !text.contains("%") {
+        if note != source, !text.utf8.contains(0x25) {
             let folded = text.lowercased()
             guard sourceNames.contains(where: { folded.contains($0) }) else { return (text, 0) }
         }

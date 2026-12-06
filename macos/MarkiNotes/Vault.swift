@@ -261,12 +261,14 @@ final class Vault {
         var newFolders: [URL] = []
         var newNotes: [Note] = []
         var newAttachments: [URL] = []
-        let rootPath: [String]
-        if let physical = realpath(root.path, nil) {
-            rootPath = URL(fileURLWithPath: String(cString: physical)).pathComponents
+        let hasIgnoreFilters = settings.userIgnoreFilters?.isEmpty == false
+        let rootComponents = root.pathComponents
+        let physicalComponents: [String]
+        if hasIgnoreFilters, let physical = realpath(root.path, nil) {
+            physicalComponents = URL(fileURLWithPath: String(cString: physical)).pathComponents
             free(physical)
         } else {
-            rootPath = root.pathComponents
+            physicalComponents = rootComponents
         }
         for case let url as URL in enumerator {
             if Task.isCancelled { return nil }
@@ -275,12 +277,17 @@ final class Vault {
             let item = placeholder
                 ? url.deletingLastPathComponent().appendingPathComponent(String(url.deletingPathExtension().lastPathComponent.dropFirst()))
                 : url
-            let components = item.pathComponents
-            let base = components.starts(with: root.pathComponents) ? root.pathComponents : rootPath
-            let path = components.dropFirst(base.count).joined(separator: "/")
-            if item.lastPathComponent.hasPrefix(".") || settings.excludes(path) {
+            if item.lastPathComponent.hasPrefix(".") {
                 enumerator.skipDescendants()
                 continue
+            }
+            if hasIgnoreFilters {
+                let components = item.pathComponents
+                let base = components.starts(with: rootComponents) ? rootComponents : physicalComponents
+                if settings.excludes(components.dropFirst(base.count).joined(separator: "/")) {
+                    enumerator.skipDescendants()
+                    continue
+                }
             }
             if values.isSymbolicLink == true {
                 enumerator.skipDescendants()
@@ -306,7 +313,7 @@ final class Vault {
             first.downloading ? second : first
         })
         return Snapshot(folders: newFolders.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending },
-                        notes: unique.values.sorted { $0.url.path < $1.url.path }, attachments: newAttachments)
+                         notes: unique.keys.sorted().compactMap { unique[$0] }, attachments: newAttachments)
     }
 
     nonisolated private static func makeNote(url: URL, date: Date, text: String) -> Note {

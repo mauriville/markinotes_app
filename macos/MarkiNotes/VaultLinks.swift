@@ -107,6 +107,7 @@ enum VaultLinks {
 
     // Obsidian writes aliases as a top-level YAML sequence.
     static func aliases(in text: String) -> [String] {
+        guard text.hasPrefix("---\n") || text.hasPrefix("---\r\n") else { return [] }
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---"),
               let start = lines[1..<end].firstIndex(where: { $0.hasPrefix("aliases:") }) else { return [] }
