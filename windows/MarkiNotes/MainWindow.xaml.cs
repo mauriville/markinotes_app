@@ -145,7 +145,7 @@ public sealed partial class MainWindow : Window
     private async void WindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (closing) return;
-        TraceClose($"close requested busy={busy} note={(note is null ? "none" : note.Path)} dirty={note?.Dirty} conflict={diskConflict}");
+        Trace($"close requested busy={busy} note={(note is null ? "none" : note.Path)} dirty={note?.Dirty} conflict={diskConflict}");
         if (busy)
         {
             // A workspace action is running; close once it finishes instead of ignoring the request.
@@ -210,7 +210,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowError(Exception error)
     {
-        TraceClose($"error {error.GetType().Name}: {error.Message}");
+        Trace($"error {error.GetType().Name}: {error.Message}");
         var bar = vault is null ? WelcomeNotice : Notice;
         bar.Severity = InfoBarSeverity.Error;
         bar.Message = error.Message;
@@ -229,7 +229,8 @@ public sealed partial class MainWindow : Window
     private static bool CanFocus(WebView2 view) =>
         view.IsLoaded && view.Visibility == Visibility.Visible && view.ActualHeight > 0 && view.CoreWebView2 is not null;
 
-    private static void TraceClose(string message)    {
+    private static void Trace(string message)
+    {
         if (Environment.GetEnvironmentVariable("MARKINOTES_TRACE") != "1") return;
         try
         {

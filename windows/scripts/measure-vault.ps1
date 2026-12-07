@@ -56,10 +56,11 @@ try {
   $log = Join-Path $data "session.log"
   $until = (Get-Date).AddSeconds(120)
   if (!(Test-Path $log)) { while (!(Test-Path $log) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 } }
-  function Wait-Trace([string]$Pattern, [int]$Seconds = 30) {
+  function Wait-Trace([string]$Pattern, [int]$Seconds = 30, [int]$AfterLine = 0) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
-      $match = Select-String -Path $log -Pattern $Pattern | Select-Object -Last 1
+      $match = Select-String -Path $log -Pattern $Pattern |
+        Where-Object LineNumber -gt $AfterLine | Select-Object -Last 1
       if ($match) { return $match }
       Start-Sleep -Milliseconds 50
     }
@@ -85,6 +86,7 @@ try {
   $field = Find-Ui { $_.Current.Name -eq "Search notes" -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit }
   $clock.Restart()
   $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("Benchmark 4999")
+  $result.searchAutomationSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 2)
   $null = Wait-Trace "filter query='Benchmark 4999' matches=[1-9]" 30
   $result.searchSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 2)
   $filtered = (Select-String -Path $log -Pattern "filter query='Benchmark 4999' matches=(\d+) in (\d+)ms" | Select -Last 1).Matches[0]
@@ -94,10 +96,10 @@ try {
   # A second query reuses the cached contents, so it should be far faster.
   $clock.Restart()
   $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("Note 4998")
-  $null = Wait-Trace "filter query='Note 4998' matches=[1-9]" 30
+  $repeat = Wait-Trace "filter query='Note 4998' matches=[1-9]" 30
   $result.repeatSearchSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 2)
   $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue("")
-  $null = Wait-Trace "filter query='' matches=$($result.notes)" 30
+  $null = Wait-Trace "filter query='' matches=$($result.notes) " 30 $repeat.LineNumber
 
   # Note open latency: click the first note row and wait for it to load.
   $until = (Get-Date).AddSeconds(30)
@@ -109,6 +111,7 @@ try {
   if (!$row) { throw "No note rows appeared" }
   $clock.Restart()
   $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+  $result.openNoteAutomationSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 2)
   $null = Wait-Trace "note loaded" 30
   $result.openNoteSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 2)
 } finally {

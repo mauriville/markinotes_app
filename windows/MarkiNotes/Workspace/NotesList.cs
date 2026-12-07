@@ -8,18 +8,12 @@ public sealed partial class MainWindow
 {
     private sealed record NoteRow(VaultFolder.Entry Entry, string Excerpt, bool Pinned);
 
-    private readonly System.Collections.ObjectModel.ObservableCollection<NoteItem> noteItems = [];
-    private bool noteItemsBound;
+    private List<NoteItem> noteItems = [];
 
     private void UpdateNoteList(IEnumerable<NoteRow> rows, string query)
     {
         var ordered = rows.OrderByDescending(row => row.Pinned).ThenByDescending(row => row.Entry.Modified)
             .ThenBy(row => row.Entry.Relative, StringComparer.CurrentCultureIgnoreCase).ToArray();
-        if (!noteItemsBound)
-        {
-            NoteList.ItemsSource = noteItems;
-            noteItemsBound = true;
-        }
         Reconcile(ordered);
         SelectCurrentNote();
         NotesEmpty.Text = query.Length == 0 ? "No notes here yet" : "No matching notes";
@@ -40,7 +34,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        // Order changed: patch in place where possible, then add or remove the tail.
+        // Reuse row data, but publish membership and order changes in a single notification.
         var byPath = noteItems.ToDictionary(item => item.FullPath, StringComparer.OrdinalIgnoreCase);
         var kept = new List<NoteItem>(ordered.Length);
         for (var index = 0; index < ordered.Length; index++)
@@ -54,8 +48,8 @@ public sealed partial class MainWindow
             else item = new NoteItem(row.Entry, row.Excerpt, row.Pinned);
             kept.Add(item);
         }
-        noteItems.Clear();
-        foreach (var item in kept) noteItems.Add(item);
+        noteItems = kept;
+        NoteList.ItemsSource = noteItems;
 
         bool SameOrder()
         {
@@ -79,6 +73,7 @@ public sealed partial class MainWindow
     private async void NoteSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!editorReady || updatingLists || busy || NoteList.SelectedItem is not NoteItem item) return;
+        Trace("note selection started");
         await RunWorkspaceActionAsync(async () => { await SelectNoteAsync(item.Entry); });
         SelectCurrentNote();
     }

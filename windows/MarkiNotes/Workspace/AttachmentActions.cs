@@ -161,7 +161,7 @@ public sealed partial class MainWindow
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or TimeoutException)
         {
-            TraceClose($"pdf preview failed: {error.GetType().Name}: {error.Message}");
+            Trace($"pdf preview failed: {error.GetType().Name}: {error.Message}");
             return (null, null);
         }
     }

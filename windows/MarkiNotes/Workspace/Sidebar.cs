@@ -140,12 +140,12 @@ public sealed partial class MainWindow
         NotesHeading.Text = selectedFolder is null ? "All notes" : Path.GetFileName(selectedFolder);
     }
 
-    private void FolderChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private async void FolderChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (updatingLists || busy || args.SelectedItem is not NavigationViewItem item) return;
         selectedFolder = item.Tag as string;
         NotesHeading.Text = selectedFolder is null ? "All notes" : Path.GetFileName(selectedFolder);
-        vault?.Invalidate();
+        await ApplyFilterAsync();
     }
 
     private void SidebarSizeChanged(object sender, SizeChangedEventArgs args) =>

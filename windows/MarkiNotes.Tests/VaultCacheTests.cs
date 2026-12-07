@@ -58,6 +58,7 @@ public sealed class VaultCacheTests : IDisposable
         Assert.Contains("First body", vault.Content(entry, null));
 
         Note("Search.md", "# Second body");
+        File.SetLastWriteTimeUtc(path, entry.Modified);
         var updated = vault.Scan().Notes.Single();
         Assert.Contains("Second body", vault.Content(updated, null));
         Assert.DoesNotContain("First body", vault.Content(updated, null));

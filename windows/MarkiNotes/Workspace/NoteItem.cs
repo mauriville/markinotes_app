@@ -28,7 +28,7 @@ public sealed class NoteItem : INotifyPropertyChanged
     public string Description => Pinned ? $"{Title}, pinned" : Title;
 
     internal bool Matches(VaultFolder.Entry next, string nextExcerpt, bool nextPinned) =>
-        string.Equals(Entry.Path, next.Path, StringComparison.OrdinalIgnoreCase) &&
+        Entry == next &&
         excerpt == OrEmpty(nextExcerpt) && date == DateOf(next) && pinned == nextPinned;
 
     internal void Update(VaultFolder.Entry next, string nextExcerpt, bool nextPinned)
