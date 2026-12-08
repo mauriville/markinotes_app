@@ -226,6 +226,9 @@
                     </InfoBar>
                 </StackPanel>
                 <WebView2 x:Name="EditorView" Grid.Row="2" Visibility="Collapsed" />
+                <ProgressRing x:Name="EditorLoading" Grid.Row="2" Width="24" Height="24"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              AutomationProperties.Name="Loading editor" Visibility="Collapsed" />
                 <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="10">
                     <SymbolIcon Symbol="Page" />

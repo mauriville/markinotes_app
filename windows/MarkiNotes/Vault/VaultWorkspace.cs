@@ -68,7 +68,7 @@ public sealed partial class MainWindow
         // Leave the editor before it is collapsed; hiding a focused WebView2 upsets WinUI's focus handling.
         if (EditorView.Visibility == Visibility.Visible) NoteList.Focus(FocusState.Programmatic);
         EditorView.Visibility = Visibility.Collapsed;
-        EmptyState.Visibility = Visibility.Visible;
+        EmptyState.Visibility = EditorLoading.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         UpdateControls();
     }
 

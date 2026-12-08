@@ -90,6 +90,9 @@ public sealed partial class MainWindow : Window
 
     private async Task StartEditorAsync()
     {
+        EditorLoading.Visibility = Visibility.Visible;
+        EditorLoading.IsActive = true;
+        EmptyState.Visibility = Visibility.Collapsed;
         try
         {
             await editor.InitializeAsync();
@@ -98,6 +101,12 @@ public sealed partial class MainWindow : Window
         {
             if (!closing) ShowEditorStartupError(error);
             return;
+        }
+        finally
+        {
+            EditorLoading.IsActive = false;
+            EditorLoading.Visibility = Visibility.Collapsed;
+            EmptyState.Visibility = note is null ? Visibility.Visible : Visibility.Collapsed;
         }
         if (closing) return;
         WelcomeStartupNotice.IsOpen = EditorStartupNotice.IsOpen = false;

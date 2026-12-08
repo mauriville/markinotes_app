@@ -30,6 +30,7 @@ internal sealed class EditorHost(WebView2 view)
     {
         if (view.CoreWebView2 is null)
         {
+            view.DefaultBackgroundColor = Microsoft.UI.Colors.Transparent;
             var dataFolder = Path.Combine(AppData.DirectoryPath, "WebView2");
             Directory.CreateDirectory(dataFolder);
             var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, dataFolder, null);

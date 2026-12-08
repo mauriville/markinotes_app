@@ -66,7 +66,7 @@ struct MarkdownEditor: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> NSView {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(context.coordinator.files, forURLScheme: VaultFileScheme.name)
         configuration.userContentController.add(context.coordinator, name: "editor")
@@ -76,30 +76,51 @@ struct MarkdownEditor: NSViewRepresentable {
         }
         browser.navigationDelegate = context.coordinator
         context.coordinator.browser = browser
+        let container = NSView()
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.setAccessibilityLabel("Loading editor")
+        spinner.isDisplayedWhenStopped = false
+        browser.translatesAutoresizingMaskIntoConstraints = false
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(browser)
+        container.addSubview(spinner)
+        NSLayoutConstraint.activate([
+            browser.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            browser.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            browser.topAnchor.constraint(equalTo: container.topAnchor),
+            browser.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            spinner.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+        ])
+        context.coordinator.spinner = spinner
+        browser.alphaValue = 0
         if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "editor") {
             context.coordinator.page = page.standardizedFileURL
-            browser.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+            context.coordinator.loadPage()
         } else {
             vault.error = "The Markdown editor is missing. Rebuild the app with make build."
         }
-        return browser
+        return container
     }
 
-    func updateNSView(_ browser: WKWebView, context: Context) {
+    func updateNSView(_ container: NSView, context: Context) {
         context.coordinator.editor = self
         actions.coordinator = context.coordinator
         context.coordinator.sync()
     }
 
-    static func dismantleNSView(_ browser: WKWebView, coordinator: Coordinator) {
+    static func dismantleNSView(_ container: NSView, coordinator: Coordinator) {
         coordinator.files.reset()
-        browser.configuration.userContentController.removeScriptMessageHandler(forName: "editor")
+        coordinator.browser?.configuration.userContentController.removeScriptMessageHandler(forName: "editor")
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let files = VaultFileScheme()
         private var fileVault: URL?
         weak var browser: WKWebView?
+        weak var spinner: NSProgressIndicator?
         var page: URL?
         var editor: MarkdownEditor?
         private var ready = false
@@ -109,6 +130,31 @@ struct MarkdownEditor: NSViewRepresentable {
         private var lastMode: EditorMode?
         private var lastNames: [String]?
         private var pendingAnchor: (note: URL, fragment: String)?
+        private var startupTimeout: Task<Void, Never>?
+
+        func loadPage() {
+            guard let browser, let page else { return }
+            ready = false
+            lastToken = nil
+            lastNote = nil
+            lastEditorText = nil
+            lastMode = nil
+            lastNames = nil
+            browser.alphaValue = 0
+            spinner?.startAnimation(nil)
+            browser.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+            startupTimeout?.cancel()
+            startupTimeout = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, let self, !self.ready else { return }
+                self.spinner?.stopAnimation(nil)
+                self.editor?.vault.error = "The Markdown editor couldn’t start. Reopen the note to try again."
+            }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            loadPage()
+        }
 
         func apply(_ action: String) {
             guard ready, let browser, let editor, editor.token == lastToken, editor.mode != .reading else { return }
@@ -135,16 +181,37 @@ struct MarkdownEditor: NSViewRepresentable {
                 lastToken = editor.token
                 let focus = !sameNote && editor.mode != .reading
                 lastNote = editor.vault.selected
-                if focus { browser.window?.makeFirstResponder(browser) }
-                if let externalBase {
+                let starting = browser.alphaValue == 0
+                if focus && !starting { browser.window?.makeFirstResponder(browser) }
+                if let externalBase, !starting {
                     browser.callAsyncJavaScript("window.updateNote(note)",
                         arguments: ["note": ["token": editor.token, "text": editor.vault.text,
                                              "expected": lastEditorText ?? externalBase]],
                         in: nil, in: .page, completionHandler: nil)
                 } else {
+                    let token = editor.token
+                    let completion: (@MainActor @Sendable (Result<Any, Error>) -> Void)?
+                    if starting {
+                        completion = { [weak self] result in
+                            guard let self, let editor = self.editor, self.lastToken == token,
+                                  let browser = self.browser else { return }
+                            self.spinner?.stopAnimation(nil)
+                            switch result {
+                            case .success:
+                                browser.alphaValue = 1
+                                if focus && editor.mode != .reading {
+                                    browser.window?.makeFirstResponder(browser)
+                                }
+                            case .failure:
+                                editor.vault.error = "The Markdown editor couldn’t load the note."
+                            }
+                        }
+                    } else {
+                        completion = nil
+                    }
                     browser.callAsyncJavaScript("window.loadNote(note)",
-                        arguments: ["note": ["token": editor.token, "text": editor.vault.text, "focus": focus]],
-                        in: nil, in: .page, completionHandler: nil)
+                        arguments: ["note": ["token": token, "text": editor.vault.text, "focus": focus]],
+                        in: nil, in: .page, completionHandler: completion)
                 }
                 lastEditorText = editor.vault.text
             }
@@ -170,6 +237,7 @@ struct MarkdownEditor: NSViewRepresentable {
             guard message.frameInfo.isMainFrame, let payload = message.body as? [String: String] else { return }
             switch payload["type"] {
             case "ready":
+                startupTimeout?.cancel()
                 ready = true
                 sync()
             case "change":
