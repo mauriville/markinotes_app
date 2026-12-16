@@ -109,6 +109,35 @@ internal sealed partial class VaultFolder : IDisposable
 
     public string CreateNoteIn(string folder) => CreateUntitledNote(VerifyFolder(folder));
 
+    public string DuplicateNote(string path)
+    {
+        VerifyNotePath(path);
+        var contents = File.ReadAllBytes(path);
+        var directory = Path.GetDirectoryName(path)!;
+        var title = Path.GetFileNameWithoutExtension(path) + " copy";
+        for (int suffix = 1; ; suffix++)
+        {
+            var name = suffix == 1 ? $"{title}.md" : $"{title} {suffix}.md";
+            var destination = Path.Combine(directory, name);
+            FileStream copy;
+            try { copy = new FileStream(destination, FileMode.CreateNew, FileAccess.Write); }
+            catch (IOException) when (File.Exists(destination) || Directory.Exists(destination)) { continue; }
+            try
+            {
+                using (copy) copy.Write(contents);
+            }
+            catch
+            {
+                try { File.Delete(destination); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                throw;
+            }
+            Invalidate();
+            return destination;
+        }
+    }
+
     private string CreateUntitledNote(string directory)
     {
         for (int suffix = 1; ; suffix++)

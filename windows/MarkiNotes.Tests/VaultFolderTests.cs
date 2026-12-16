@@ -7,6 +7,25 @@ public sealed class VaultFolderTests : IDisposable
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("markinotes-vault-");
 
     [Fact]
+    public void DuplicateNoteCopiesContentsAndUsesAvailableNames()
+    {
+        const string contents = "# Original\r\n![Image](image.png)";
+        Put("Projects/Note.md", contents);
+        var source = Path.Combine(root.FullName, "Projects", "Note.md");
+        using var vault = new VaultFolder(root.FullName);
+
+        var first = vault.DuplicateNote(source);
+        var second = vault.DuplicateNote(source);
+
+        Assert.Equal(Path.Combine(root.FullName, "Projects", "Note copy.md"), first);
+        Assert.Equal(Path.Combine(root.FullName, "Projects", "Note copy 2.md"), second);
+        Assert.Equal(contents, File.ReadAllText(source));
+        Assert.Equal(contents, File.ReadAllText(first));
+        Assert.Equal(contents, File.ReadAllText(second));
+        Assert.Equal(3, vault.Scan().Notes.Count);
+    }
+
+    [Fact]
     public void ScanAndCreateFollowObsidianSettings()
     {
         Put(".obsidian/app.json", """

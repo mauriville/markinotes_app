@@ -117,6 +117,7 @@ public sealed partial class MainWindow
         {
             if (await SelectNoteAsync(entry)) await RenameNoteAsync();
         });
+        AddMenuAction(menu.Items, "Duplicate", () => DuplicateNoteAsync(current, entry), editorReady && !entry.Offline);
         AddMenuAction(menu.Items, IsPinned(current, entry.Relative) ? "Unpin" : "Pin", () =>
         {
             TogglePin(current, entry.Relative);

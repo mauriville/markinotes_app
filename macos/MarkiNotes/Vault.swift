@@ -40,6 +40,7 @@ final class Vault {
     var needsPolling: Bool { root != nil && initialScan == nil && (watcher == nil || notes.contains(where: \.downloading)) }
     private(set) var pins: Set<String> = []
     var folder: URL?
+    var terminalFolder: URL?
     var query = ""
     var error: String?
     var conflict = false
@@ -92,6 +93,7 @@ final class Vault {
         watcher = nil
         lastSave = nil
         root = nil
+        terminalFolder = nil
         vaultSession = UUID()
         folder = nil
         query = ""
@@ -169,6 +171,7 @@ final class Vault {
             lastSave = nil
             let url = URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
             root = url
+            terminalFolder = nil
             vaultSession = UUID()
             defaults.set(url.path, forKey: "openVault")
             folder = nil
@@ -504,6 +507,29 @@ final class Vault {
         Task { await relocate(url, to: url.deletingLastPathComponent().appendingPathComponent(filename)) }
     }
 
+    func canDuplicate(_ url: URL) -> Bool {
+        !isRelocating && notes.contains { $0.url == url && !$0.downloading }
+    }
+
+    func duplicate(_ url: URL) {
+        guard let root, canDuplicate(url), isIndexable(url, under: root), flush() else { return }
+        perform {
+            let data = try Data(contentsOf: url)
+            guard let content = String(data: data, encoding: .utf8) else {
+                throw CocoaError(.fileReadInapplicableStringEncoding)
+            }
+            let directory = url.deletingLastPathComponent()
+            let copy = uniqueNote(in: directory, title: "\(url.deletingPathExtension().lastPathComponent) copy")
+            try data.write(to: copy, options: .withoutOverwriting)
+            if folder != nil { folder = directory == root ? nil : directory }
+            query = ""
+            insertNote(copy, text: content)
+            rebuildLinkNames()
+            load(copy, data: data, text: content)
+            scheduleScan(debounce: true)
+        }
+    }
+
     func move(_ url: URL, into destination: URL) {
         Task { await relocate(url, to: destination.appendingPathComponent(url.lastPathComponent)) }
     }
@@ -557,6 +583,7 @@ final class Vault {
             let components = url.pathComponents
             if selected?.pathComponents.starts(with: components) == true { resetEditor() }
             if folder?.pathComponents.starts(with: components) == true { folder = nil }
+            if terminalFolder?.pathComponents.starts(with: components) == true { terminalFolder = nil }
             folders.removeAll { $0.pathComponents.starts(with: components) }
             notes.removeAll { $0.url.pathComponents.starts(with: components) }
             attachmentURLs.removeAll { $0.pathComponents.starts(with: components) }
@@ -1060,6 +1087,7 @@ final class Vault {
                 pins = Set(pins.map { $0.hasPrefix(prefix) ? replacement + $0.dropFirst(prefix.count) : $0 })
                 defaults.set(pins.sorted(), forKey: pinKey)
                 if let renamedFolder = folder.flatMap(relocated) { folder = renamedFolder }
+                if let renamedFolder = terminalFolder.flatMap(relocated) { terminalFolder = renamedFolder }
             } else if isPinned(url) {
                 togglePin(url)
                 if !isPinned(destination) { togglePin(destination) }

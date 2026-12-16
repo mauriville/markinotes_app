@@ -206,6 +206,16 @@ public sealed partial class MainWindow
         await RefreshVaultAsync(current, workspaceAction: true);
     }
 
+    private async Task DuplicateNoteAsync(VaultFolder current, VaultFolder.Entry entry)
+    {
+        if (!editorReady || entry.Offline || !await ConfirmChangesAsync()) return;
+        var path = current.DuplicateNote(entry.Path);
+        if (selectedFolder is not null) selectedFolder = RelativeFolder(current, path);
+        SearchBox.Text = "";
+        await LoadNoteAsync(MarkdownFile.Open(path));
+        await RefreshVaultAsync(current, workspaceAction: true);
+    }
+
     private async Task NewSubfolderAsync(VaultFolder current, string folder)
     {
         var name = await PromptAsync("New subfolder", "Untitled Folder");

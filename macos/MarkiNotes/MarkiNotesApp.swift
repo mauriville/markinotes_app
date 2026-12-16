@@ -115,8 +115,7 @@ struct Workspace: View {
     @Binding var showTerminal: Bool
     @Binding var editorMode: EditorMode
     @State private var editorActions = EditorActions()
-    @State private var terminalFolder: URL?
-    @State private var terminalSession = UUID()
+    @State private var terminalSession = TerminalSession()
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -126,7 +125,7 @@ struct Workspace: View {
                     vault: vault,
                     sidebar: AnyView(sidebar(root)),
                     notes: AnyView(notesRows),
-                    editor: AnyView(detail(root)),
+                    editor: AnyView(detail),
                     formatting: AnyView(EditorToolbar(actions: editorActions)
                         .disabled(vault.selected == nil || editorMode == .reading)),
                     noteActions: AnyView(noteActionsButton)
@@ -157,12 +156,19 @@ struct Workspace: View {
             }
         }
         .onChange(of: vault.root) { _, root in
-            terminalFolder = nil
+            terminalSession.stop()
+            if let root, showTerminal { terminalSession.show(root: root, folder: nil) }
             if root == nil { showTerminal = false }
         }
-        .onChange(of: showTerminal) { _, shown in
-            if !shown { terminalFolder = nil }
+        .onChange(of: showTerminal, initial: true) { _, shown in
+            if shown, let root = vault.root {
+                terminalSession.show(root: root, folder: vault.terminalFolder)
+            } else {
+                terminalSession.hide()
+                vault.terminalFolder = nil
+            }
         }
+        .onDisappear { terminalSession.stop() }
         .onReceive(refreshTimer) { _ in if vault.needsPolling { vault.scheduleScan() } }
         .task(id: vault.linkUpdateStatus) {
             guard vault.linkUpdateStatus != nil else { return }
@@ -265,6 +271,7 @@ struct Workspace: View {
     @ViewBuilder
     private func noteActions(_ url: URL) -> some View {
         Button("Rename…") { vault.rename(url) }.disabled(vault.isRelocating)
+        Button("Duplicate") { vault.duplicate(url) }.disabled(!vault.canDuplicate(url))
         Button(vault.isPinned(url) ? "Unpin" : "Pin") { vault.togglePin(url) }
         Menu("Move to Folder") {
             if let root = vault.root {
@@ -278,6 +285,7 @@ struct Workspace: View {
         Divider()
         pathActions(url)
         Button("Open in Terminal") { openInTerminal(url.deletingLastPathComponent()) }
+            .disabled(vault.isRelocating)
         Divider()
         Button("Move to Trash", role: .destructive) { vault.trash(url) }
     }
@@ -306,6 +314,7 @@ struct Workspace: View {
         Divider()
         pathActions(folder)
         Button("Open in Terminal") { openInTerminal(folder) }
+            .disabled(vault.isRelocating)
         Divider()
         Button("Move to Trash…", role: .destructive) { vault.confirmTrashFolder(folder) }
             .disabled(vault.isRelocating)
@@ -324,12 +333,13 @@ struct Workspace: View {
     }
 
     private func openInTerminal(_ folder: URL) {
-        terminalFolder = folder
-        terminalSession = UUID()
+        guard !vault.isRelocating, let root = vault.root else { return }
+        vault.terminalFolder = folder
+        terminalSession.restart(root: root, folder: folder)
         showTerminal = true
     }
 
-    private func detail(_ root: URL) -> some View {
+    private var detail: some View {
         VSplitView {
             Group {
                 if vault.selected != nil {
@@ -339,11 +349,11 @@ struct Workspace: View {
                                            description: Text("Choose a note or press ⌘N to start one."))
                 }
             }.frame(minHeight: 190, maxHeight: .infinity)
-            if showTerminal {
+            if showTerminal, let terminal = terminalSession.terminal {
                 VStack(alignment: .leading, spacing: 0) {
                     Label("Terminal", systemImage: "terminal")
                         .font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
-                    VaultTerminal(folder: terminalFolder ?? root).id(terminalSession).id(root)
+                    VaultTerminal(terminal: terminal)
                 }.frame(minHeight: 105, idealHeight: 215)
             }
         }
@@ -419,6 +429,7 @@ struct Workspace: View {
         Menu {
             pathActions(note)
             Button("Open in Terminal") { openInTerminal(note.deletingLastPathComponent()) }
+                .disabled(vault.isRelocating)
         } label: {
             Label {
                 Text(vault.relative(note))

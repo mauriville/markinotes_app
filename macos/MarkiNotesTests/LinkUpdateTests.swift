@@ -2,6 +2,41 @@ import XCTest
 @testable import MarkiNotes
 
 final class LinkUpdateTests: XCTestCase {
+    @MainActor
+    func testDuplicateCopiesPendingEditsAndUsesAvailableNames() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = root.appendingPathComponent("Projects", isDirectory: true)
+        let source = folder.appendingPathComponent("Note.md")
+        let suite = "MarkiNotesTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("# Original".utf8).write(to: source)
+        let vault = Vault(defaults: defaults)
+        vault.open(root, background: false)
+        vault.folder = folder
+        vault.select(source)
+        vault.togglePin(source)
+        vault.edit("# Edited", token: vault.editorToken)
+
+        vault.duplicate(source)
+
+        let first = try XCTUnwrap(vault.selected)
+        XCTAssertEqual(first, folder.appendingPathComponent("Note copy.md"))
+        XCTAssertEqual(vault.text, "# Edited")
+        XCTAssertTrue(vault.notes.contains { $0.url == first })
+        XCTAssertFalse(vault.isPinned(first))
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "# Edited")
+
+        vault.duplicate(source)
+        let second = try XCTUnwrap(vault.selected)
+        XCTAssertEqual(second, folder.appendingPathComponent("Note copy 2.md"))
+        XCTAssertEqual(try Data(contentsOf: second), try Data(contentsOf: first))
+    }
+
     func testSettingsCacheRefreshesWhenConfigIsReplacedOrDeleted() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -125,6 +160,7 @@ final class LinkUpdateTests: XCTestCase {
         let vault = Vault(defaults: defaults)
         vault.open(root, background: false)
         vault.folder = subfolder
+        vault.terminalFolder = subfolder
         vault.select(note)
         vault.togglePin(note)
 
@@ -144,6 +180,7 @@ final class LinkUpdateTests: XCTestCase {
         let renamedNote = renamedSubfolder.appendingPathComponent("Note.md")
         XCTAssertEqual(vault.selected, renamedNote)
         XCTAssertEqual(vault.folder, renamedSubfolder)
+        XCTAssertEqual(vault.terminalFolder, renamedSubfolder)
         XCTAssertTrue(vault.isPinned(renamedNote))
         XCTAssertFalse(vault.isPinned(note))
         XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8),
@@ -182,6 +219,7 @@ final class LinkUpdateTests: XCTestCase {
         let vault = Vault(defaults: defaults)
         vault.open(root, background: false)
         vault.folder = nested
+        vault.terminalFolder = nested
         vault.select(note)
         vault.togglePin(note)
         vault.togglePin(sibling)
@@ -192,6 +230,7 @@ final class LinkUpdateTests: XCTestCase {
         let trashed = root.appendingPathComponent(".trash/Folder/Nested/Note.md")
         XCTAssertEqual(try String(contentsOf: trashed, encoding: .utf8), "Save before trashing")
         XCTAssertNil(vault.folder)
+        XCTAssertNil(vault.terminalFolder)
         XCTAssertNil(vault.selected)
         XCTAssertEqual(vault.notes.map(\.url.path), [sibling.path])
         XCTAssertEqual(vault.folders.map(\.lastPathComponent), ["Folder Other"])
