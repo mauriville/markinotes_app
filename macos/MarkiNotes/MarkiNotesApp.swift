@@ -345,10 +345,10 @@ struct Workspace: View {
             if vault.selected != nil {
                 MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
                     .frame(minHeight: 190, maxHeight: .infinity)
-            } else if terminal == nil {
+            } else {
                 ContentUnavailableView("No Note Selected", systemImage: "note.text",
                                        description: Text("Choose a note or press ⌘N to start one."))
-                    .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 190, maxHeight: terminal == nil ? .infinity : 190)
             }
             if let terminal {
                 VStack(alignment: .leading, spacing: 0) {
