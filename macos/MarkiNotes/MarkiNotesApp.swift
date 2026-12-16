@@ -340,21 +340,24 @@ struct Workspace: View {
     }
 
     private var detail: some View {
-        VSplitView {
-            Group {
-                if vault.selected != nil {
-                    MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
-                } else {
-                    ContentUnavailableView("No Note Selected", systemImage: "note.text",
-                                           description: Text("Choose a note or press ⌘N to start one."))
-                }
-            }.frame(minHeight: 190, maxHeight: .infinity)
-            if showTerminal, let terminal = terminalSession.terminal {
+        let terminal = showTerminal ? terminalSession.terminal : nil
+        return VSplitView {
+            if vault.selected != nil {
+                MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
+                    .frame(minHeight: 190, maxHeight: .infinity)
+            } else if terminal == nil {
+                ContentUnavailableView("No Note Selected", systemImage: "note.text",
+                                       description: Text("Choose a note or press ⌘N to start one."))
+                    .frame(minHeight: 190, maxHeight: .infinity)
+            }
+            if let terminal {
                 VStack(alignment: .leading, spacing: 0) {
                     Label("Terminal", systemImage: "terminal")
                         .font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
                     VaultTerminal(terminal: terminal)
-                }.frame(minHeight: 105, idealHeight: 215)
+                }
+                .frame(minHeight: 105, idealHeight: vault.selected == nil ? nil : 215,
+                       maxHeight: vault.selected == nil ? .infinity : nil)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
