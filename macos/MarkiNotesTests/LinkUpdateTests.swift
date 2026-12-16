@@ -103,6 +103,103 @@ final class LinkUpdateTests: XCTestCase {
     }
 
     @MainActor
+    func testFolderRelocationPreservesLinksSelectionAndPins() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "MarkiNotesTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? files.removeItem(at: root)
+        }
+        let source = root.appendingPathComponent("Old", isDirectory: true)
+        let subfolder = source.appendingPathComponent("Nested", isDirectory: true)
+        let destination = root.appendingPathComponent("New", isDirectory: true)
+        try files.createDirectory(at: subfolder, withIntermediateDirectories: true)
+        let note = subfolder.appendingPathComponent("Note.md")
+        let outside = root.appendingPathComponent("Outside.md")
+        try Data("[Peer](../Peer.md) [Outside](../../Outside.md)".utf8).write(to: note)
+        try Data().write(to: source.appendingPathComponent("Peer.md"))
+        try Data().write(to: source.appendingPathComponent("image.png"))
+        try Data("[[Old/Nested/Note]] [Note](Old/Nested/Note.md) ![Image](/Old/image.png)".utf8).write(to: outside)
+        let vault = Vault(defaults: defaults)
+        vault.open(root, background: false)
+        vault.folder = subfolder
+        vault.select(note)
+        vault.togglePin(note)
+
+        await vault.relocate(source, to: subfolder.appendingPathComponent("Old", isDirectory: true), directory: true) { _, _ in
+            XCTFail("A folder cannot be moved into its own subtree")
+            return .cancel
+        }
+        XCTAssertTrue(files.fileExists(atPath: note.path))
+
+        await vault.relocate(source, to: destination, directory: true) { count, notes in
+            XCTAssertEqual(count, 3)
+            XCTAssertEqual(notes, 1)
+            return .update
+        }
+
+        let renamedSubfolder = destination.appendingPathComponent("Nested", isDirectory: true)
+        let renamedNote = renamedSubfolder.appendingPathComponent("Note.md")
+        XCTAssertEqual(vault.selected, renamedNote)
+        XCTAssertEqual(vault.folder, renamedSubfolder)
+        XCTAssertTrue(vault.isPinned(renamedNote))
+        XCTAssertFalse(vault.isPinned(note))
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8),
+                       "[[New/Nested/Note]] [Note](New/Nested/Note.md) ![Image](/New/image.png)")
+        XCTAssertEqual(try String(contentsOf: renamedNote, encoding: .utf8), "[Peer](../Peer.md) [Outside](../../Outside.md)")
+
+        let archive = root.appendingPathComponent("Archive", isDirectory: true)
+        try files.createDirectory(at: archive, withIntermediateDirectories: false)
+        let moved = archive.appendingPathComponent("New", isDirectory: true)
+        await vault.relocate(destination, to: moved, directory: true) { _, _ in .update }
+        let movedNote = moved.appendingPathComponent("Nested/Note.md")
+        XCTAssertEqual(vault.selected, movedNote)
+        XCTAssertEqual(try String(contentsOf: movedNote, encoding: .utf8), "[Peer](../Peer.md) [Outside](../../../Outside.md)")
+    }
+
+    @MainActor
+    func testTrashFolderRemovesDescendantsWithoutTouchingSibling() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "MarkiNotesTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? files.removeItem(at: root)
+        }
+        for path in [".obsidian", "Folder/Nested", "Folder Other"] {
+            try files.createDirectory(at: root.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        try Data(#"{"trashOption":"local"}"#.utf8).write(to: root.appendingPathComponent(".obsidian/app.json"))
+        let folder = root.appendingPathComponent("Folder", isDirectory: true)
+        let nested = folder.appendingPathComponent("Nested", isDirectory: true)
+        let note = nested.appendingPathComponent("Note.md")
+        let sibling = root.appendingPathComponent("Folder Other/Note.md")
+        try Data().write(to: note)
+        try Data().write(to: sibling)
+        let vault = Vault(defaults: defaults)
+        vault.open(root, background: false)
+        vault.folder = nested
+        vault.select(note)
+        vault.togglePin(note)
+        vault.togglePin(sibling)
+        vault.edit("Save before trashing", token: vault.editorToken)
+
+        vault.trashFolder(folder)
+
+        let trashed = root.appendingPathComponent(".trash/Folder/Nested/Note.md")
+        XCTAssertEqual(try String(contentsOf: trashed, encoding: .utf8), "Save before trashing")
+        XCTAssertNil(vault.folder)
+        XCTAssertNil(vault.selected)
+        XCTAssertEqual(vault.notes.map(\.url.path), [sibling.path])
+        XCTAssertEqual(vault.folders.map(\.lastPathComponent), ["Folder Other"])
+        XCTAssertFalse(vault.isPinned(note))
+        XCTAssertTrue(vault.isPinned(sibling))
+    }
+
+    @MainActor
     func testRelocationChoicesAndConcurrentChange() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let suite = "MarkiNotesTests.\(UUID())"

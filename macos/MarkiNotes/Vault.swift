@@ -264,15 +264,22 @@ final class Vault {
         let hasIgnoreFilters = settings.userIgnoreFilters?.isEmpty == false
         let rootComponents = root.pathComponents
         let physicalComponents: [String]
-        if hasIgnoreFilters, let physical = realpath(root.path, nil) {
+        if let physical = realpath(root.path, nil) {
             physicalComponents = URL(fileURLWithPath: String(cString: physical)).pathComponents
             free(physical)
         } else {
             physicalComponents = rootComponents
         }
-        for case let url as URL in enumerator {
+        for case let entry as URL in enumerator {
             if Task.isCancelled { return nil }
-            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            guard let values = try? entry.resourceValues(forKeys: keys) else { continue }
+            // Foundation can enumerate /var/... as /private/var/.... Keep vault URLs
+            // rooted at the same path for new, existing, and not-yet-moved files.
+            let components = entry.pathComponents
+            guard components.starts(with: rootComponents) || components.starts(with: physicalComponents) else { continue }
+            let url = components.starts(with: rootComponents) ? entry
+                : root.appendingPathComponent(components.dropFirst(physicalComponents.count).joined(separator: "/"),
+                                              isDirectory: values.isDirectory == true)
             let placeholder = url.lastPathComponent.hasPrefix(".") && url.pathExtension == "icloud"
             let item = placeholder
                 ? url.deletingLastPathComponent().appendingPathComponent(String(url.deletingPathExtension().lastPathComponent.dropFirst()))
@@ -281,13 +288,9 @@ final class Vault {
                 enumerator.skipDescendants()
                 continue
             }
-            if hasIgnoreFilters {
-                let components = item.pathComponents
-                let base = components.starts(with: rootComponents) ? rootComponents : physicalComponents
-                if settings.excludes(components.dropFirst(base.count).joined(separator: "/")) {
-                    enumerator.skipDescendants()
-                    continue
-                }
+            if hasIgnoreFilters, settings.excludes(item.pathComponents.dropFirst(rootComponents.count).joined(separator: "/")) {
+                enumerator.skipDescendants()
+                continue
             }
             if values.isSymbolicLink == true {
                 enumerator.skipDescendants()
@@ -453,14 +456,21 @@ final class Vault {
         }
     }
 
-    func newNote() {
+    func newNote() { newNote(in: nil) }
+
+    func newNote(in target: URL?) {
         guard let root, flush() else { return }
         perform {
-            let destination = try newNoteFolder(root)
-            try files.createDirectory(at: destination, withIntermediateDirectories: true)
+            let destination = try target ?? newNoteFolder(root)
+            if target != nil {
+                guard isManagedFolder(destination, under: root) else { return }
+            } else {
+                try files.createDirectory(at: destination, withIntermediateDirectories: true)
+            }
             let url = uniqueNote(in: destination, title: "Untitled")
             try Data().write(to: url, options: .withoutOverwriting)
-            if folder != nil, folder?.path != destination.path { folder = nil }
+            if target != nil { folder = destination }
+            else if folder != nil, folder?.path != destination.path { folder = nil }
             query = ""
             insertFolder(destination)
             insertNote(url, text: "")
@@ -470,8 +480,15 @@ final class Vault {
         }
     }
 
-    func newFolder() {
-        guard let destination = folder ?? root, let name = prompt("New Folder", defaultValue: "Untitled Folder") else { return }
+    func newFolder() { newFolder(in: nil) }
+
+    func newFolder(in target: URL?) {
+        guard let root else { return }
+        let session = vaultSession
+        let destination = target ?? folder ?? root
+        guard let name = prompt("New Folder", defaultValue: "Untitled Folder"),
+              vaultSession == session, flush(),
+              destination == root || isManagedFolder(destination, under: root) else { return }
         perform {
             let url = destination.appendingPathComponent(name, isDirectory: true)
             try files.createDirectory(at: url, withIntermediateDirectories: false)
@@ -491,17 +508,70 @@ final class Vault {
         Task { await relocate(url, to: destination.appendingPathComponent(url.lastPathComponent)) }
     }
 
+    func renameFolder(_ url: URL) {
+        guard !isRelocating, let root, isManagedFolder(url, under: root) else { return }
+        let session = vaultSession
+        guard let name = prompt("Rename Folder", defaultValue: url.lastPathComponent),
+              vaultSession == session else { return }
+        let destination = url.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
+        Task {
+            guard vaultSession == session else { return }
+            await relocate(url, to: destination, directory: true)
+        }
+    }
+
+    func moveFolder(_ url: URL, into parent: URL) {
+        guard let root, parent == root || isManagedFolder(parent, under: root) else { return }
+        let session = vaultSession
+        Task {
+            guard vaultSession == session else { return }
+            await relocate(url, to: parent.appendingPathComponent(url.lastPathComponent, isDirectory: true), directory: true)
+        }
+    }
+
+    private func isManagedFolder(_ url: URL, under root: URL) -> Bool {
+        guard isIndexable(url, under: root),
+              let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+              values.isDirectory == true, values.isPackage != true else { return false }
+        return folders.contains { $0.path == url.path }
+    }
+
+    func confirmTrashFolder(_ url: URL) {
+        guard !isRelocating, let root, isManagedFolder(url, under: root) else { return }
+        let session = vaultSession
+        let count = notes.count { $0.url.pathComponents.starts(with: url.pathComponents) }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Move “\(url.lastPathComponent)” to Trash?"
+        alert.informativeText = "The folder and all its contents will be moved to Trash, including \(count) \(count == 1 ? "note" : "notes")."
+        alert.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        guard alert.runModal() == .alertFirstButtonReturn, vaultSession == session else { return }
+        trashFolder(url)
+    }
+
+    func trashFolder(_ url: URL) {
+        guard !isRelocating, let root, isManagedFolder(url, under: root), flush() else { return }
+        perform {
+            try sendToTrash(url, under: root)
+            let components = url.pathComponents
+            if selected?.pathComponents.starts(with: components) == true { resetEditor() }
+            if folder?.pathComponents.starts(with: components) == true { folder = nil }
+            folders.removeAll { $0.pathComponents.starts(with: components) }
+            notes.removeAll { $0.url.pathComponents.starts(with: components) }
+            attachmentURLs.removeAll { $0.pathComponents.starts(with: components) }
+            let prefix = relative(url) + "/"
+            pins = pins.filter { !$0.hasPrefix(prefix) }
+            defaults.set(pins.sorted(), forKey: pinKey)
+            rebuildLinkNames()
+            scheduleScan(debounce: true)
+        }
+    }
+
     func trash(_ url: URL) {
         guard let root, VaultLinks.contains(url, in: root), flush() else { return }
         perform {
-            if settingsCache.read(from: root).trashOption == "local" {
-                let trash = root.appendingPathComponent(".trash", isDirectory: true)
-                guard VaultLinks.contains(trash, in: root) else { throw CocoaError(.fileWriteNoPermission) }
-                try files.createDirectory(at: trash, withIntermediateDirectories: true)
-                try files.moveItem(at: url, to: availableAttachment(url.lastPathComponent, in: trash))
-            } else {
-                try files.trashItem(at: url, resultingItemURL: nil)
-            }
+            try sendToTrash(url, under: root)
             if isPinned(url) { togglePin(url) }
             if selected == url { resetEditor() }
             if let index = notes.firstIndex(where: { $0.url.path == url.path }) {
@@ -509,6 +579,17 @@ final class Vault {
                 rebuildLinkNames()
             }
             scheduleScan(debounce: true)
+        }
+    }
+
+    private func sendToTrash(_ url: URL, under root: URL) throws {
+        if settingsCache.read(from: root).trashOption == "local" {
+            let trash = root.appendingPathComponent(".trash", isDirectory: true)
+            guard VaultLinks.contains(trash, in: root) else { throw CocoaError(.fileWriteNoPermission) }
+            try files.createDirectory(at: trash, withIntermediateDirectories: true)
+            try files.moveItem(at: url, to: availableAttachment(url.lastPathComponent, in: trash))
+        } else {
+            try files.trashItem(at: url, resultingItemURL: nil)
         }
     }
 
@@ -827,6 +908,7 @@ final class Vault {
 
     private struct RelocationPlan: Sendable {
         let source: URL
+        let moved: [URL: URL]
         var updates: [LinkUpdate]
         var skipped: [URL]
         let alwaysUpdate: Bool
@@ -839,11 +921,20 @@ final class Vault {
         var movedText: String?
     }
 
-    nonisolated private static func writeRelocatedLinks(_ updates: [LinkUpdate], source: URL, destination: URL,
-                                                       root: URL) -> AppliedLinks {
+    nonisolated private static func relocatedURL(_ url: URL, from source: URL, to destination: URL,
+                                                 directory: Bool) -> URL? {
+        if url.path == source.path { return destination }
+        let components = source.pathComponents
+        guard directory, url.pathComponents.starts(with: components) else { return nil }
+        let suffix = url.pathComponents.dropFirst(components.count).joined(separator: "/")
+        return destination.appendingPathComponent(suffix, isDirectory: url.hasDirectoryPath)
+    }
+
+    nonisolated private static func writeRelocatedLinks(_ updates: [LinkUpdate], moved: [URL: URL], destination: URL,
+                                                        directory: Bool, root: URL) -> AppliedLinks {
         var result = AppliedLinks()
         for update in updates {
-            let target = update.note == source ? destination : update.note
+            let target = moved[update.note] ?? update.note
             do {
                 guard VaultLinks.contains(target, in: root), try Data(contentsOf: target) == update.original else {
                     result.skipped.append(target)
@@ -860,21 +951,26 @@ final class Vault {
                 result.skipped.append(target)
             }
         }
-        if result.movedText == nil {
+        if !directory, result.movedText == nil {
             result.movedText = try? String(contentsOf: destination, encoding: .utf8)
         }
         return result
     }
 
     nonisolated private static func prepareRelocation(_ url: URL, to destination: URL, root: URL,
-                                                      known: [URL: Note], settings: VaultLinkSettings) -> RelocationPlan? {
+                                                      directory: Bool, known: [URL: Note],
+                                                      settings: VaultLinkSettings) -> RelocationPlan? {
         guard let snapshot = scan(root: root, known: known, settings: settings) else { return nil }
         let sourcePath = url.resolvingSymlinksInPath().path
-        let source = snapshot.notes.first { $0.url.path == url.path }?.url
-            ?? snapshot.notes.first { $0.url.resolvingSymlinksInPath().path == sourcePath }?.url
+        let source = directory ? snapshot.folders.first { $0.path == url.path }
+            : snapshot.notes.first { $0.url.path == url.path }?.url
+                ?? snapshot.notes.first { $0.url.resolvingSymlinksInPath().path == sourcePath }?.url
         guard let source else { return nil }
-        let rewriter = LinkRewriter(root: root, source: source, destination: destination,
-                                    notes: snapshot.notes.map(\.url), attachments: snapshot.attachments,
+        let noteURLs = snapshot.notes.map(\.url)
+        let moved = Dictionary(uniqueKeysWithValues: Set(noteURLs + snapshot.attachments).compactMap { file in
+            relocatedURL(file, from: source, to: destination, directory: directory).map { (file, $0) }
+        })
+        let rewriter = LinkRewriter(root: root, moved: moved, notes: noteURLs, attachments: snapshot.attachments,
                                     aliases: aliasIndex(snapshot.notes))
         var updates: [LinkUpdate] = []
         var skipped: [URL] = []
@@ -889,14 +985,20 @@ final class Vault {
                 updates.append(LinkUpdate(note: note.url, original: data, rewritten: result.text, count: result.count))
             }
         }
-        return RelocationPlan(source: source, updates: updates, skipped: skipped,
+        return RelocationPlan(source: source, moved: moved, updates: updates, skipped: skipped,
                               alwaysUpdate: settings.alwaysUpdateLinks == true)
     }
 
-    func relocate(_ url: URL, to destination: URL,
+    func relocate(_ url: URL, to destination: URL, directory: Bool = false,
                   choose: ((Int, Int) -> LinkUpdateChoice)? = nil) async {
-        guard !isRelocating, let root, url.path != destination.path, flush(),
+        guard !isRelocating, let root, url.path != destination.path,
               VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
+        if directory {
+            guard isManagedFolder(url, under: root),
+                  !destination.pathComponents.starts(with: url.pathComponents),
+                  !destination.standardizedFileURL.pathComponents.starts(with: url.standardizedFileURL.pathComponents) else { return }
+        }
+        guard flush() else { return }
         isRelocating = true
         let session = vaultSession
         let progress = Task {
@@ -915,7 +1017,8 @@ final class Vault {
         let known = Dictionary(uniqueKeysWithValues: notes.map { ($0.url, $0) })
         let cache = settingsCache
         let worker = Task.detached(priority: .userInitiated) {
-            Self.prepareRelocation(url, to: destination, root: root, known: known, settings: cache.read(from: root))
+            Self.prepareRelocation(url, to: destination, root: root, directory: directory,
+                                   known: known, settings: cache.read(from: root))
         }
         let prepared = await withTaskCancellationHandler {
             await worker.value
@@ -940,12 +1043,31 @@ final class Vault {
             // The prompt runs a nested event loop; the workspace can change while it is open.
             guard !Task.isCancelled, vaultSession == session, flush(), files.fileExists(atPath: url.path) else { return }
             guard VaultLinks.contains(url, in: root), VaultLinks.contains(destination, in: root) else { return }
+            if directory, !isManagedFolder(url, under: root) { return }
+            func relocated(_ file: URL) -> URL? {
+                Self.relocatedURL(file, from: url, to: destination, directory: directory)
+            }
             let movedFrom = selected
-            let movedSelection = selected?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
+            let newSelection = selected.flatMap { file in
+                if directory { return relocated(file) }
+                return file.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path ? destination : nil
+            }
             try files.moveItem(at: url, to: destination)
             linkUpdateStatus = nil
-            if isPinned(url) { togglePin(url); togglePin(destination) }
-            if movedSelection { selected = destination; folder = nil }
+            if directory {
+                let prefix = relative(url) + "/"
+                let replacement = relative(destination) + "/"
+                pins = Set(pins.map { $0.hasPrefix(prefix) ? replacement + $0.dropFirst(prefix.count) : $0 })
+                defaults.set(pins.sorted(), forKey: pinKey)
+                if let renamedFolder = folder.flatMap(relocated) { folder = renamedFolder }
+            } else if isPinned(url) {
+                togglePin(url)
+                if !isPinned(destination) { togglePin(destination) }
+            }
+            if let newSelection {
+                selected = newSelection
+                if !directory { folder = nil }
+            }
             // Finish writes once the move has happened. Autosave and vault switching
             // must wait, but the editor can still accept keystrokes.
             isApplyingRelocation = true
@@ -953,22 +1075,34 @@ final class Vault {
             initialScan = nil
             let pendingUpdates = updates
             let applied = await Task.detached(priority: .userInitiated) {
-                Self.writeRelocatedLinks(pendingUpdates, source: url, destination: destination, root: root)
+                Self.writeRelocatedLinks(pendingUpdates, moved: prepared.moved, destination: destination,
+                                         directory: directory, root: root)
             }.value
             isApplyingRelocation = false
-            skipped.append(contentsOf: applied.skipped)
-            let sourcePath = url.path
+            skipped = skipped.map { relocated($0) ?? $0 } + applied.skipped
             notes = notes.compactMap { note in
-                let path = note.url.path
-                guard path != sourcePath else { return nil }
-                return applied.rewritten[path] ?? note
+                guard let newURL = relocated(note.url) else { return applied.rewritten[note.url.path] ?? note }
+                guard directory, isIndexable(newURL, under: root) else { return nil }
+                return applied.rewritten[newURL.path] ?? Note(url: newURL, folder: newURL.deletingLastPathComponent(),
+                    modified: note.modified, excerpt: note.excerpt, aliases: note.aliases, downloading: note.downloading)
+            }.sorted { $0.url.path < $1.url.path }
+            if directory {
+                folders = folders.compactMap { old in
+                    guard let new = relocated(old) else { return old }
+                    return isIndexable(new, under: root) ? new : nil
+                }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+                attachmentURLs = attachmentURLs.compactMap { old in
+                    guard let new = relocated(old) else { return old }
+                    return isIndexable(new, under: root) ? new : nil
+                }
+                if let folder, !folders.contains(folder) { self.folder = nil }
             }
             if let contents = applied.movedText {
                 insertNote(destination, text: contents)
             }
             rebuildLinkNames()
             reconcileSelectedNote()
-            if movedSelection, externalBase != nil { externalPreviousURL = movedFrom }
+            if newSelection != nil, externalBase != nil { externalPreviousURL = movedFrom }
             if dirty, !conflict { _ = flush() }
             scheduleScan(debounce: true)
             let updatedLinks = applied.linkCount
@@ -977,7 +1111,7 @@ final class Vault {
                 linkUpdateStatus = "Updated \(updatedLinks) \(updatedLinks == 1 ? "link" : "links") in \(updatedNotes) \(updatedNotes == 1 ? "note" : "notes")"
             }
             if !skipped.isEmpty {
-                error = "The note was moved or renamed, but these notes could not be checked or updated:\n" +
+                error = "The \(directory ? "folder" : "note") was moved or renamed, but these notes could not be checked or updated:\n" +
                     skipped.map { relative($0) }.joined(separator: "\n")
             }
         } catch {

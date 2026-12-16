@@ -47,7 +47,7 @@ struct MarkiNotesApp: App {
     var body: some Scene {
         Window("MarkiNotes", id: "main") {
             Workspace(vault: vault, showTerminal: $showTerminal, editorMode: $editorMode)
-                .frame(minWidth: 740, minHeight: 460)
+                .frame(minWidth: 820, minHeight: 460)
                 .onAppear { appDelegate.vault = vault }
                 .onChange(of: editorMode) { _, mode in
                     if mode != .reading { lastEditingMode = mode }
@@ -115,6 +115,7 @@ struct Workspace: View {
     @Binding var showTerminal: Bool
     @Binding var editorMode: EditorMode
     @State private var editorActions = EditorActions()
+    @State private var terminalFolder: URL?
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -155,7 +156,11 @@ struct Workspace: View {
             }
         }
         .onChange(of: vault.root) { _, root in
+            terminalFolder = nil
             if root == nil { showTerminal = false }
+        }
+        .onChange(of: showTerminal) { _, shown in
+            if !shown { terminalFolder = nil }
         }
         .onReceive(refreshTimer) { _ in if vault.needsPolling { vault.scheduleScan() } }
         .task(id: vault.linkUpdateStatus) {
@@ -189,6 +194,7 @@ struct Workspace: View {
                             .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 13)
                             .help(path)
                             .tag(folder)
+                            .contextMenu { folderActions(folder) }
                     }
                 } header: { Text(root.lastPathComponent) }
             }
@@ -269,7 +275,56 @@ struct Workspace: View {
         }
         .disabled(vault.isRelocating)
         Divider()
+        pathActions(url)
+        Divider()
         Button("Move to Trash", role: .destructive) { vault.trash(url) }
+    }
+
+    @ViewBuilder
+    private func folderActions(_ folder: URL) -> some View {
+        Button("New Note in Folder") { vault.newNote(in: folder) }
+            .disabled(vault.isRelocating)
+        Button("New Subfolder…") { vault.newFolder(in: folder) }
+            .disabled(vault.isRelocating)
+        Divider()
+        Button("Rename Folder…") { vault.renameFolder(folder) }
+            .disabled(vault.isRelocating)
+        Menu("Move to Folder") {
+            let parent = folder.deletingLastPathComponent()
+            if let root = vault.root, parent.standardizedFileURL != root.standardizedFileURL {
+                Button("Vault Root") { vault.moveFolder(folder, into: root) }
+            }
+            ForEach(vault.folders.filter {
+                $0.path != parent.path && !$0.pathComponents.starts(with: folder.pathComponents)
+            }, id: \.self) { destination in
+                Button(vault.relative(destination)) { vault.moveFolder(folder, into: destination) }
+            }
+        }
+        .disabled(vault.isRelocating)
+        Divider()
+        pathActions(folder)
+        Button("Open in Terminal") {
+            guard vault.flush() else { return }
+            if vault.selected?.deletingLastPathComponent() != folder { vault.select(nil) }
+            vault.folder = folder
+            terminalFolder = folder
+            showTerminal = true
+        }
+        Divider()
+        Button("Move to Trash…", role: .destructive) { vault.confirmTrashFolder(folder) }
+            .disabled(vault.isRelocating)
+    }
+
+    @ViewBuilder
+    private func pathActions(_ url: URL) -> some View {
+        Button("Copy Relative Path") { copyPath(vault.relative(url)) }
+        Button("Copy Full Path") { copyPath(url.path) }
+        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+
+    private func copyPath(_ path: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(path, forType: .string)
     }
 
     private func detail(_ root: URL) -> some View {
@@ -287,7 +342,7 @@ struct Workspace: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Label("Terminal", systemImage: "terminal")
                         .font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
-                    VaultTerminal(folder: folder).id(root)
+                    VaultTerminal(folder: terminalFolder ?? folder).id(terminalFolder ?? root)
                 }.frame(minHeight: 105, idealHeight: 215)
             }
         }
@@ -361,11 +416,7 @@ struct Workspace: View {
 
     private func notePath(_ note: URL) -> some View {
         Menu {
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([note]) }
-            Button("Copy Path") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(note.path, forType: .string)
-            }
+            pathActions(note)
         } label: {
             Label {
                 Text(vault.relative(note))

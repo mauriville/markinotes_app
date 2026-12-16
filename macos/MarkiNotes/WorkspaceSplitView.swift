@@ -43,6 +43,8 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
         private var previousTitleVisibility: NSWindow.TitleVisibility?
         private var hadFullSizeContentView = false
         private weak var searchField: NSSearchField?
+        private static let columnsAutosaveName = "MarkiNotes.workspaceColumns.v2"
+        private var needsInitialColumnWidths = false
 
         init(workspace: WorkspaceSplitView) {
             vault = workspace.vault
@@ -59,17 +61,33 @@ struct WorkspaceSplitView: NSViewControllerRepresentable {
         override func viewDidLoad() {
             super.viewDidLoad()
             splitView.isVertical = true
-            splitView.autosaveName = "MarkiNotes.workspaceColumns"
+            needsInitialColumnWidths = UserDefaults.standard.object(
+                forKey: "NSSplitView Subview Frames \(Self.columnsAutosaveName)"
+            ) == nil
 
             let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHost)
-            sidebarItem.minimumThickness = 155
+            sidebarItem.minimumThickness = 200
+            sidebarItem.preferredThicknessFraction = 0.21
             let notesItem = NSSplitViewItem(contentListWithViewController: notesHost)
-            notesItem.minimumThickness = 185
+            notesItem.minimumThickness = 260
+            notesItem.preferredThicknessFraction = 0.29
             let editorItem = NSSplitViewItem(viewController: editorHost)
             editorItem.minimumThickness = 310
             addSplitViewItem(sidebarItem)
             addSplitViewItem(notesItem)
             addSplitViewItem(editorItem)
+            splitView.autosaveName = Self.columnsAutosaveName
+        }
+
+        override func viewDidLayout() {
+            super.viewDidLayout()
+            guard needsInitialColumnWidths, splitView.bounds.width >= 820 else { return }
+            needsInitialColumnWidths = false
+            let extraWidth = splitView.bounds.width - 820
+            let sidebarWidth = min(230, 200 + extraWidth * 0.21)
+            let notesWidth = min(320, 260 + extraWidth * 0.29)
+            splitView.setPosition(sidebarWidth, ofDividerAt: 0)
+            splitView.setPosition(sidebarWidth + splitView.dividerThickness + notesWidth, ofDividerAt: 1)
         }
 
         override func viewDidAppear() {

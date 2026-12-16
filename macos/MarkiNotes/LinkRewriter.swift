@@ -2,22 +2,24 @@ import Foundation
 
 struct LinkRewriter {
     let root: URL
-    let source: URL
-    let destination: URL
+    private let moved: [URL: URL]
     private let before: Index
     private let after: Index
     private let sourceNames: Set<String>
 
     init(root: URL, source: URL, destination: URL, notes: [URL], attachments: [URL], aliases: [String: [URL]]) {
+        self.init(root: root, moved: [source: destination], notes: notes, attachments: attachments, aliases: aliases)
+    }
+
+    init(root: URL, moved: [URL: URL], notes: [URL], attachments: [URL], aliases: [String: [URL]]) {
         self.root = root
-        self.source = source
-        self.destination = destination
+        self.moved = moved
         sourceNames = Set(aliases.compactMap { key, targets in
-            targets.contains(source) ? String(key.dropLast(3)) : nil
-        }).union([source.deletingPathExtension().lastPathComponent.lowercased()])
+            targets.contains { moved[$0] != nil } ? String(key.dropLast(3)) : nil
+        }).union(moved.keys.map { $0.deletingPathExtension().lastPathComponent.lowercased() })
         before = Index(notes: notes, attachments: attachments, aliases: aliases)
-        after = Index(notes: notes.map { $0 == source ? destination : $0 }, attachments: attachments,
-                      aliases: aliases.mapValues { $0.map { $0 == source ? destination : $0 } })
+        after = Index(notes: notes.map { moved[$0] ?? $0 }, attachments: attachments.map { moved[$0] ?? $0 },
+                      aliases: aliases.mapValues { $0.map { moved[$0] ?? $0 } })
     }
 
     private struct Index {
@@ -70,12 +72,12 @@ struct LinkRewriter {
         // Every supported link begins with an opening square bracket.
         guard text.utf8.contains(0x5b) else { return (text, 0) }
         // A URL may percent-encode any subset of its characters.
-        if note != source, !text.utf8.contains(0x25) {
+        if moved[note] == nil, !text.utf8.contains(0x25) {
             let folded = text.lowercased()
             guard sourceNames.contains(where: { folded.contains($0) }) else { return (text, 0) }
         }
         let originalFolder = note.deletingLastPathComponent()
-        let newFolder = (note == source ? destination : note).deletingLastPathComponent()
+        let newFolder = (moved[note] ?? note).deletingLastPathComponent()
         let result = NSMutableString(string: text)
         let input = text as NSString
         var count = 0
@@ -90,8 +92,8 @@ struct LinkRewriter {
                   URLComponents(string: path)?.scheme == nil,
                   let oldTarget = before.resolve(path, wiki: wiki, folder: originalFolder, root: root)
             else { continue }
-            let wanted = oldTarget == source ? destination : oldTarget
-            guard oldTarget == source || originalFolder != newFolder else { continue }
+            let wanted = moved[oldTarget] ?? oldTarget
+            guard wanted != oldTarget || originalFolder != newFolder else { continue }
             let short = wiki && !path.contains("/")
             let duplicate = after.names[wanted.lastPathComponent.lowercased(), default: []].count > 1
             let oldName = path.lowercased().hasSuffix(".md")
@@ -101,7 +103,7 @@ struct LinkRewriter {
             let isRelative = explicitRelative || (!wiki && !path.hasPrefix("/"))
             if after.resolve(path, wiki: wiki, folder: newFolder, root: root) == wanted,
                !(isRelative && originalFolder != newFolder),
-               !(bareFileName && duplicate && oldTarget == source) { continue }
+               !(bareFileName && duplicate && wanted != oldTarget) { continue }
             let fullPath = VaultLinks.relativePath(to: wanted, from: root)
             let relative = VaultLinks.relativePath(to: wanted, from: newFolder)
             var replacement: String
