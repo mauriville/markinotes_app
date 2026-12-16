@@ -9,6 +9,7 @@ namespace MarkiNotes;
 public sealed partial class MainWindow : Window
 {
     private readonly EditorHost editor;
+    private readonly ColorThemes colors;
     private MarkdownFile? note;
     private bool busy;
     private bool editorReady;
@@ -18,6 +19,8 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        var theme = ColorThemes.Find(preferences.ColorTheme);
+        colors = new ColorThemes(theme);
         InitializeComponent();
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "MarkiNotes.ico"));
         ExtendsContentIntoTitleBar = true;
@@ -25,7 +28,7 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         WindowTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
         InitializeTerminal();
-        editor = new EditorHost(EditorView);
+        editor = new EditorHost(EditorView, theme.Id);
         autosave = DispatcherQueue.CreateTimer();
         autosave.Interval = TimeSpan.FromMilliseconds(450);
         autosave.IsRepeating = false;

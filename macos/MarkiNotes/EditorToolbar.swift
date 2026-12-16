@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EditorToolbar: View {
     let actions: EditorActions
+    let accent: Color
     @State private var showFormatting = false
 
     var body: some View {
@@ -84,7 +85,7 @@ struct EditorToolbar: View {
 
     private func inline(_ label: String, icon: String, action: String) -> some View {
         tool(label, icon: icon, action: action)
-            .foregroundStyle(actions.active.contains(action) ? Color.accentColor : Color.primary)
+            .foregroundStyle(actions.active.contains(action) ? accent : Color.primary)
             .accessibilityAddTraits(actions.active.contains(action) ? .isSelected : [])
     }
 

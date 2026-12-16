@@ -3,6 +3,37 @@ import { fixture } from "../fixture.js";
 
 const pageURL = new URL("../dist/index.html", import.meta.url).href;
 
+for (const colorScheme of ["light", "dark"]) {
+  test(`applies color themes to the editor and reader in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.addInitScript(() => { window.initialColorTheme = "green"; });
+    await page.goto(pageURL);
+    const editor = page.locator("#editor");
+    const root = page.locator("html");
+    const paper = page.locator("body");
+    const green = colorScheme === "light" ? "rgb(39, 100, 71)" : "rgb(145, 207, 170)";
+    const rose = colorScheme === "light" ? "rgb(153, 60, 98)" : "rgb(242, 164, 196)";
+    const blue = colorScheme === "light" ? "rgb(37, 92, 168)" : "rgb(138, 186, 255)";
+    const paperColor = () => paper.evaluate(element => getComputedStyle(element).backgroundColor);
+
+    await expect(root).toHaveAttribute("data-theme", "green");
+    const greenPaper = await paperColor();
+    await page.evaluate(() => window.loadNote({ token: "theme", text: "# Note\n\n#topic\n\n> A quotation", focus: false }));
+    await expect(editor.locator(".note-tag")).toHaveCSS("color", green);
+
+    await page.evaluate(() => window.setTheme("rose"));
+    await expect(editor.locator(".note-tag")).toHaveCSS("color", rose);
+    expect(await paperColor()).not.toBe(greenPaper);
+    await page.evaluate(() => window.setMode("reading"));
+    const quote = page.locator("#preview blockquote");
+    await expect(quote).toHaveCSS("border-inline-start-color", rose);
+
+    await page.evaluate(() => window.setTheme("invalid"));
+    await expect(root).toHaveAttribute("data-theme", "blue");
+    await expect(quote).toHaveCSS("border-inline-start-color", blue);
+  });
+}
+
 test("WebView2 receives ready and changes, and uses Ctrl-click for links", async ({ page }) => {
   await page.addInitScript(() => {
     window.messages = [];

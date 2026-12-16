@@ -17,6 +17,12 @@ import { renderMarkdown } from "./markdown-renderer.js";
 import { codeLanguages } from "./code-languages.js";
 import "./style.css";
 
+const colorThemes = new Set(["blue", "purple", "green", "orange", "rose", "graphite"]);
+window.setTheme = (name) => {
+  document.documentElement.dataset.theme = colorThemes.has(name) ? name : "blue";
+};
+window.setTheme(window.initialColorTheme);
+
 const preview = document.querySelector("#preview");
 const editor = document.querySelector("#editor");
 const menu = document.querySelector("#slash");

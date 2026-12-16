@@ -63,6 +63,7 @@ struct MarkdownEditor: NSViewRepresentable {
     let token: String
     let mode: EditorMode
     let actions: EditorActions
+    let colorTheme: ColorTheme
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -76,6 +77,7 @@ struct MarkdownEditor: NSViewRepresentable {
         }
         browser.navigationDelegate = context.coordinator
         context.coordinator.browser = browser
+        context.coordinator.editor = self
         let container = NSView()
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
@@ -128,6 +130,7 @@ struct MarkdownEditor: NSViewRepresentable {
         private var lastNote: URL?
         private var lastEditorText: String?
         private var lastMode: EditorMode?
+        private var lastTheme: ColorTheme?
         private var lastNames: [String]?
         private var pendingAnchor: (note: URL, fragment: String)?
         private var startupTimeout: Task<Void, Never>?
@@ -139,9 +142,15 @@ struct MarkdownEditor: NSViewRepresentable {
             lastNote = nil
             lastEditorText = nil
             lastMode = nil
+            lastTheme = nil
             lastNames = nil
             browser.alphaValue = 0
             spinner?.startAnimation(nil)
+            let scripts = browser.configuration.userContentController
+            scripts.removeAllUserScripts()
+            let theme = editor?.colorTheme ?? .blue
+            scripts.addUserScript(WKUserScript(source: "window.initialColorTheme = '\(theme.rawValue)'",
+                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
             browser.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
             startupTimeout?.cancel()
             startupTimeout = Task { [weak self] in
@@ -170,6 +179,11 @@ struct MarkdownEditor: NSViewRepresentable {
 
         func sync() {
             guard ready, let browser, let editor else { return }
+            if lastTheme != editor.colorTheme {
+                lastTheme = editor.colorTheme
+                browser.callAsyncJavaScript("window.setTheme(theme)", arguments: ["theme": editor.colorTheme.rawValue],
+                    in: nil, in: .page, completionHandler: nil)
+            }
             if fileVault != editor.vault.root {
                 files.reset()
                 fileVault = editor.vault.root

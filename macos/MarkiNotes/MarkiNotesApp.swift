@@ -26,6 +26,7 @@ struct MarkiNotesApp: App {
     @State private var showTerminal = false
     @AppStorage("editorMode") private var editorMode = EditorMode.livePreview
     @AppStorage("lastEditingMode") private var lastEditingMode = EditorMode.livePreview
+    @AppStorage("colorTheme") private var colorTheme = ColorTheme.blue
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
@@ -38,6 +39,7 @@ struct MarkiNotesApp: App {
             _vault = State(initialValue: Vault(defaults: defaults))
             _editorMode = AppStorage(wrappedValue: .livePreview, "editorMode", store: defaults)
             _lastEditingMode = AppStorage(wrappedValue: .livePreview, "lastEditingMode", store: defaults)
+            _colorTheme = AppStorage(wrappedValue: .blue, "colorTheme", store: defaults)
             return
         }
         #endif
@@ -46,7 +48,8 @@ struct MarkiNotesApp: App {
 
     var body: some Scene {
         Window("MarkiNotes", id: "main") {
-            Workspace(vault: vault, showTerminal: $showTerminal, editorMode: $editorMode)
+            Workspace(vault: vault, showTerminal: $showTerminal, editorMode: $editorMode, colorTheme: colorTheme)
+                .tint(colorTheme.color)
                 .frame(minWidth: 820, minHeight: 460)
                 .onAppear { appDelegate.vault = vault }
                 .onChange(of: editorMode) { _, mode in
@@ -55,6 +58,15 @@ struct MarkiNotesApp: App {
         }
         .defaultSize(width: 1100, height: 720)
         .commands {
+            CommandGroup(after: .toolbar) {
+                Menu("Theme") {
+                    Picker("Color theme", selection: $colorTheme) {
+                        ForEach(ColorTheme.allCases) { theme in
+                            Text(theme.title).tag(theme)
+                        }
+                    }
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Note", action: vault.newNote).keyboardShortcut("n")
                     .disabled(vault.root == nil)
@@ -93,6 +105,7 @@ struct MarkiNotesApp: App {
                     .disabled(vault.root == nil)
             }
         }
+        Settings { AppearanceSettings(theme: $colorTheme) }
     }
 }
 
@@ -114,6 +127,7 @@ struct Workspace: View {
     @Bindable var vault: Vault
     @Binding var showTerminal: Bool
     @Binding var editorMode: EditorMode
+    let colorTheme: ColorTheme
     @State private var editorActions = EditorActions()
     @State private var terminalSession = TerminalSession()
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
@@ -123,17 +137,18 @@ struct Workspace: View {
             if let root = vault.root {
                 WorkspaceSplitView(
                     vault: vault,
-                    sidebar: AnyView(sidebar(root)),
-                    notes: AnyView(notesRows),
-                    editor: AnyView(detail),
-                    formatting: AnyView(EditorToolbar(actions: editorActions)
+                    sidebar: AnyView(sidebar(root).tint(colorTheme.color)),
+                    notes: AnyView(notesRows.tint(colorTheme.color)),
+                    editor: AnyView(detail.tint(colorTheme.color)),
+                    formatting: AnyView(EditorToolbar(actions: editorActions, accent: colorTheme.color)
+                        .tint(colorTheme.color)
                         .disabled(vault.selected == nil || editorMode == .reading)),
-                    noteActions: AnyView(noteActionsButton)
+                    noteActions: AnyView(noteActionsButton.tint(colorTheme.color))
                 )
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "note.text").font(.system(size: 42, weight: .light))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(colorTheme.color)
                     Text("MarkiNotes").font(.largeTitle.weight(.semibold))
                     Text("Open a folder of Markdown notes or start a new vault.").foregroundStyle(.secondary)
                     HStack {
@@ -194,13 +209,16 @@ struct Workspace: View {
                 }
             })) {
                 Section {
-                    Label("All Notes", systemImage: "tray.full").tag(root)
+                    Label("All Notes", systemImage: "tray.full")
+                        .tag(root)
+                        .listRowBackground(vault.folder == nil ? colorTheme.color.opacity(0.16) : nil)
                     ForEach(vault.folders, id: \.self) { folder in
                         let path = vault.relative(folder)
                         Label(folder.lastPathComponent, systemImage: "folder")
                             .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 13)
                             .help(path)
                             .tag(folder)
+                            .listRowBackground(vault.folder == folder ? colorTheme.color.opacity(0.16) : nil)
                             .contextMenu { folderActions(folder) }
                     }
                 } header: { Text(root.lastPathComponent) }
@@ -256,6 +274,7 @@ struct Workspace: View {
                     Text(note.modified, style: .date).font(.caption).foregroundStyle(.secondary)
                 }.padding(.vertical, 5)
                     .tag(note.id)
+                    .listRowBackground(vault.selected == note.url ? colorTheme.color.opacity(0.16) : nil)
                     .contextMenu { noteActions(note.url) }
             }
         }
@@ -343,7 +362,8 @@ struct Workspace: View {
         let terminal = showTerminal ? terminalSession.terminal : nil
         return VSplitView {
             if vault.selected != nil {
-                MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
+                MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode,
+                               actions: editorActions, colorTheme: colorTheme)
                     .frame(minHeight: 190, maxHeight: .infinity)
             } else {
                 ContentUnavailableView("No Note Selected", systemImage: "note.text",
@@ -354,7 +374,7 @@ struct Workspace: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Label("Terminal", systemImage: "terminal")
                         .font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
-                    VaultTerminal(terminal: terminal)
+                    VaultTerminal(terminal: terminal, colorTheme: colorTheme)
                 }
                 .frame(minHeight: 105, idealHeight: vault.selected == nil ? nil : 215,
                        maxHeight: vault.selected == nil ? .infinity : nil)

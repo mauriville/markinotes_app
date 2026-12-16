@@ -45,10 +45,18 @@ final class TerminalSession {
 
 struct VaultTerminal: NSViewRepresentable {
     let terminal: LocalProcessTerminalView
+    let colorTheme: ColorTheme
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> Container { Container() }
 
     func updateNSView(_ container: Container, context: Context) {
+        let accent = colorTheme.accent(dark: colorScheme == .dark)
+        let selection = accent.withAlphaComponent(0.32)
+        if terminal.caretColor != accent { terminal.caretColor = accent }
+        if terminal.selectedTextBackgroundColor != selection { terminal.selectedTextBackgroundColor = selection }
+        let text = colorScheme == .dark ? NSColor.white : NSColor.black
+        if terminal.selectedTextForegroundColor != text { terminal.selectedTextForegroundColor = text }
         guard terminal.superview !== container else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
         terminal.frame = container.bounds

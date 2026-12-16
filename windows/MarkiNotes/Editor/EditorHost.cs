@@ -4,7 +4,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace MarkiNotes.Editor;
 
-internal sealed class EditorHost(WebView2 view)
+internal sealed class EditorHost(WebView2 view, string colorTheme)
 {
     private const string Host = "editor.markinotes.invalid";
     private const string Page = $"https://{Host}/index.html";
@@ -46,14 +46,18 @@ internal sealed class EditorHost(WebView2 view)
         var browser = view.CoreWebView2;
         ConfigureBrowser(browser);
         ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await browser.AddScriptToExecuteOnDocumentCreatedAsync(
+            $"window.initialColorTheme = {JsonSerializer.Serialize(colorTheme)};");
         browser.Navigate(Page);
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await SetThemeAsync(colorTheme);
         await InstallShortcutsAsync();
     }
 
     public void ReplaceFailedView(WebView2 next, WebView2 failed)
     {
         ready?.TrySetCanceled();
+        ready = null;
         media.Clear();
         view = next;
         failed.Close();
@@ -62,6 +66,7 @@ internal sealed class EditorHost(WebView2 view)
     public void Close()
     {
         ready?.TrySetCanceled();
+        ready = null;
         media.Clear();
         view.Close();
     }
@@ -102,6 +107,12 @@ internal sealed class EditorHost(WebView2 view)
 
     public Task LoadAsync(string token, string text) =>
         view.ExecuteScriptAsync($"window.loadNote({JsonSerializer.Serialize(new { token, text, focus = true })})").AsTask();
+
+    public Task SetThemeAsync(string theme)
+    {
+        colorTheme = theme;
+        return ready?.Task.IsCompletedSuccessfully == true ? CallAsync("setTheme", theme) : Task.CompletedTask;
+    }
 
     /// <summary>Applies an outside edit as a minimal change so the caret and undo history survive.</summary>
     public Task UpdateAsync(string token, string text, string expected) =>
