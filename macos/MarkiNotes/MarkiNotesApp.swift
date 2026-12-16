@@ -211,19 +211,20 @@ struct Workspace: View {
                 Section {
                     Label("All Notes", systemImage: "tray.full")
                         .tag(root)
-                        .listRowBackground(vault.folder == nil ? colorTheme.color.opacity(0.16) : nil)
+                        .listRowBackground(vault.folder == nil ? ThemedListSelection(theme: colorTheme) : nil)
                     ForEach(vault.folders, id: \.self) { folder in
                         let path = vault.relative(folder)
                         Label(folder.lastPathComponent, systemImage: "folder")
                             .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 13)
                             .help(path)
                             .tag(folder)
-                            .listRowBackground(vault.folder == folder ? colorTheme.color.opacity(0.16) : nil)
+                            .listRowBackground(vault.folder == folder ? ThemedListSelection(theme: colorTheme) : nil)
                             .contextMenu { folderActions(folder) }
                     }
                 } header: { Text(root.lastPathComponent) }
             }
             .listStyle(.sidebar)
+            .listItemTint(colorTheme.color)
             Divider()
             HStack {
                 Menu {
@@ -274,7 +275,7 @@ struct Workspace: View {
                     Text(note.modified, style: .date).font(.caption).foregroundStyle(.secondary)
                 }.padding(.vertical, 5)
                     .tag(note.id)
-                    .listRowBackground(vault.selected == note.url ? colorTheme.color.opacity(0.16) : nil)
+                    .listRowBackground(vault.selected == note.url ? ThemedListSelection(theme: colorTheme) : nil)
                     .contextMenu { noteActions(note.url) }
             }
         }
