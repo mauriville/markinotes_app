@@ -7,6 +7,7 @@ namespace MarkiNotes;
 public sealed partial class MainWindow
 {
     private TerminalHost terminal = null!;
+    private string? terminalFolder;
 
     private void InitializeTerminal()
     {
@@ -34,6 +35,22 @@ public sealed partial class MainWindow
             return;
         }
 
+        await ShowTerminalAsync(current);
+    }
+
+    private async Task OpenFolderInTerminalAsync(VaultFolder current, string folder)
+    {
+        if (!await ConfirmChangesAsync()) return;
+        var directory = current.VerifyFolder(folder);
+        if (note is not null && !SamePath(Path.GetDirectoryName(note.Path), directory)) ClearNote();
+        selectedFolder = folder;
+        await ApplyFilterAsync();
+        terminalFolder = directory;
+        await ShowTerminalAsync(current, restart: true);
+    }
+
+    private async Task ShowTerminalAsync(VaultFolder current, bool restart = false)
+    {
         SetTerminalVisible(true);
         RestartTerminalButton.IsEnabled = false;
         try
@@ -41,7 +58,9 @@ public sealed partial class MainWindow
             await terminal.InitializeAsync();
             if (closing || !ReferenceEquals(vault, current) || TerminalPane.Visibility != Visibility.Visible) return;
             if (CanFocus(TerminalView)) TerminalView.Focus(FocusState.Programmatic);
-            terminal.Show(TerminalDirectory(current));
+            var directory = TerminalDirectory(current);
+            if (restart) terminal.Restart(directory);
+            terminal.Show(directory);
             RestartTerminalButton.IsEnabled = true;
         }
         catch (Exception error)
@@ -63,13 +82,18 @@ public sealed partial class MainWindow
 
     private string TerminalDirectory(VaultFolder current)
     {
-        var folder = note is not null ? Path.GetDirectoryName(note.Path) :
-            selectedFolder is not null ? Path.Combine(current.Root, selectedFolder) : current.Root;
+        var folder = terminalFolder ?? (note is not null ? Path.GetDirectoryName(note.Path) :
+            selectedFolder is not null ? Path.Combine(current.Root, selectedFolder) : current.Root);
         return Directory.Exists(folder) ? folder! : current.Root;
     }
 
     private void SetTerminalVisible(bool visible)
     {
+        if (!visible && terminalFolder is not null)
+        {
+            terminalFolder = null;
+            terminal.Stop();
+        }
         TerminalToggle.IsChecked = visible;
         TerminalPane.Visibility = TerminalDivider.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         TerminalRow.Height = new GridLength(visible ? TerminalHeight(preferences.TerminalHeight) : 0);

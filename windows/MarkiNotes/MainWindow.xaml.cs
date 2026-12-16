@@ -56,7 +56,7 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             var scale = Workspace.XamlRoot.RasterizationScale;
-            presenter.PreferredMinimumWidth = (int)Math.Ceiling(660 * scale);
+            presenter.PreferredMinimumWidth = (int)Math.Ceiling(760 * scale);
             presenter.PreferredMinimumHeight = (int)Math.Ceiling(420 * scale);
         }
         if (!string.IsNullOrEmpty(preferences.OpenVault) && Directory.Exists(preferences.OpenVault))

@@ -109,7 +109,7 @@ public sealed partial class MainWindow
 
     private void UpdateFolderNavigation(IReadOnlyList<string> folders)
     {
-        if (allNotes is null || !vaultFolders.SequenceEqual(folders))
+        if (allNotes is null || !folderItems.Keys.SequenceEqual(folders))
         {
             var expanded = folderItems.Where(pair => pair.Value.IsExpanded).Select(pair => pair.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -124,6 +124,9 @@ public sealed partial class MainWindow
                     Content = Path.GetFileName(path), Tag = path, Icon = new SymbolIcon(Symbol.Folder)
                 };
                 ToolTipService.SetToolTip(item, path);
+                var actions = new MenuFlyout();
+                actions.Opening += (_, _) => PopulateFolderActions(actions, path);
+                item.ContextFlyout = actions;
                 folderItems.Add(path, item);
                 var separator = path.LastIndexOf('/');
                 if (separator >= 0 && folderItems.TryGetValue(path[..separator], out var parent))
@@ -134,10 +137,35 @@ public sealed partial class MainWindow
             foreach (var path in expanded)
                 if (folderItems.TryGetValue(path, out var item)) item.IsExpanded = true;
         }
-        vaultFolders = folders;
         FolderNavigation.SelectedItem = selectedFolder is not null && folderItems.TryGetValue(selectedFolder, out var selected)
             ? selected : allNotes;
         NotesHeading.Text = selectedFolder is null ? "All notes" : Path.GetFileName(selectedFolder);
+    }
+
+    private void PopulateFolderActions(MenuFlyout menu, string folder)
+    {
+        menu.Items.Clear();
+        if (vault is not { } current) return;
+        var path = Path.Combine(current.Root, folder.Replace('/', Path.DirectorySeparatorChar));
+        AddMenuAction(menu.Items, "New note in folder", () => NewNoteInFolderAsync(current, folder), editorReady);
+        AddMenuAction(menu.Items, "New subfolder…", () => NewSubfolderAsync(current, folder));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddMenuAction(menu.Items, "Rename folder…", () => RenameFolderAsync(current, folder));
+        var moves = new MenuFlyoutSubItem { Text = "Move to folder" };
+        var parent = ParentFolder(folder);
+        foreach (var destination in vaultFolders.Prepend(null))
+        {
+            if (SamePath(destination, parent) || (destination is not null && VaultFolder.InSubtree(destination, folder)))
+                continue;
+            AddMenuAction(moves.Items, destination ?? "Vault root",
+                () => RelocateFolderAsync(current, folder, destination, Path.GetFileName(folder)));
+        }
+        if (moves.Items.Count > 0) menu.Items.Add(moves);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddPathActions(menu.Items, current, path);
+        AddMenuAction(menu.Items, "Open in Terminal", () => OpenFolderInTerminalAsync(current, folder));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddMenuAction(menu.Items, "Move to Trash…", () => TrashFolderAsync(current, folder));
     }
 
     private async void FolderChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -163,23 +191,29 @@ public sealed partial class MainWindow
         var width = VaultPane.ActualWidth;
         var sidebarVisible = !preferences.SidebarHidden;
         Sidebar.Visibility = SidebarDivider.Visibility = sidebarVisible ? Visibility.Visible : Visibility.Collapsed;
-        var available = width > 0 ? Math.Max(185, width - 320) : 900;
-        var sidebar = sidebarVisible ? Math.Clamp(preferences.SidebarWidth, 155, Math.Max(155, available - 185)) : 0;
+        var available = width > 0 ? width - 310 - NotesDivider.Width - (sidebarVisible ? SidebarDivider.Width : 0) : 450;
+        var extra = Math.Max(0, width - 760);
+        var sidebar = sidebarVisible ? Math.Clamp(preferences.SidebarWidth ?? Math.Min(230, 200 + extra * 0.21),
+            180, Math.Max(180, available - 230)) : 0;
         SidebarColumn.Width = new GridLength(sidebar);
-        NotesColumn.Width = new GridLength(Math.Clamp(preferences.NotesWidth, 185, Math.Max(185, available - sidebar)));
+        NotesColumn.Width = new GridLength(Math.Clamp(preferences.NotesWidth ?? Math.Min(320, 260 + extra * 0.29),
+            230, Math.Max(230, available - sidebar)));
     }
 
     private void ResizeSidebar(object sender, DragDeltaEventArgs args)
     {
-        preferences.SidebarWidth = Math.Clamp(SidebarColumn.ActualWidth + args.HorizontalChange, 155,
-            Math.Max(155, VaultPane.ActualWidth - NotesColumn.ActualWidth - 320));
+        preferences.NotesWidth ??= NotesColumn.ActualWidth;
+        preferences.SidebarWidth = Math.Clamp(SidebarColumn.ActualWidth + args.HorizontalChange, 180,
+            Math.Max(180, VaultPane.ActualWidth - NotesColumn.ActualWidth - 310 - NotesDivider.Width - SidebarDivider.Width));
         ApplyColumnWidths();
     }
 
     private void ResizeNotes(object sender, DragDeltaEventArgs args)
     {
-        preferences.NotesWidth = Math.Clamp(NotesColumn.ActualWidth + args.HorizontalChange, 185,
-            Math.Max(185, VaultPane.ActualWidth - SidebarColumn.ActualWidth - 320));
+        if (!preferences.SidebarHidden) preferences.SidebarWidth ??= SidebarColumn.ActualWidth;
+        preferences.NotesWidth = Math.Clamp(NotesColumn.ActualWidth + args.HorizontalChange, 230,
+            Math.Max(230, VaultPane.ActualWidth - SidebarColumn.ActualWidth - 310 - NotesDivider.Width -
+                (preferences.SidebarHidden ? 0 : SidebarDivider.Width)));
         ApplyColumnWidths();
     }
 

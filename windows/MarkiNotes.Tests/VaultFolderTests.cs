@@ -68,6 +68,26 @@ public sealed class VaultFolderTests : IDisposable
         Assert.Empty(vault.Scan().Notes);
     }
 
+    [Fact]
+    public void FolderActionsTargetTheExplicitSubtree()
+    {
+        Put(".obsidian/app.json", """{"newFileLocation":"root","trashOption":"local"}""");
+        Put("Folder/Nested/Note.md", "moved");
+        Put("Folder Other/Note.md", "untouched");
+        Put(".trash/folder/Note.md", "already trashed");
+        using var vault = new VaultFolder(root.FullName);
+
+        Assert.Equal(Path.Combine(root.FullName, "Folder", "Untitled.md"), vault.CreateNoteIn("Folder"));
+        Assert.Throws<IOException>(() => vault.MoveFolder("Folder", "Folder/Nested", "Folder"));
+        vault.MoveFolder("Folder", null, "folder");
+        Assert.Contains("folder/Nested", vault.Scan().Folders);
+
+        vault.MoveToLocalTrash(Path.Combine(root.FullName, "folder"), directory: true);
+        Assert.Equal("moved", File.ReadAllText(Path.Combine(root.FullName, ".trash", "folder 2", "Nested", "Note.md")));
+        Assert.Equal("already trashed", File.ReadAllText(Path.Combine(root.FullName, ".trash", "folder", "Note.md")));
+        Assert.Equal("Folder Other/Note.md", Assert.Single(vault.Scan().Notes).Relative);
+    }
+
     private void Put(string relative, string text)
     {
         var path = Path.Combine(root.FullName, relative);

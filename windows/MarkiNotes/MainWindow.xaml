@@ -154,7 +154,7 @@
                            VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
-            <Thumb Grid.Column="3" Width="5" DragDelta="ResizeNotes" DragCompleted="SaveWorkspaceLayout"
+            <Thumb x:Name="NotesDivider" Grid.Column="3" Width="5" DragDelta="ResizeNotes" DragCompleted="SaveWorkspaceLayout"
                    Template="{Binding Template, ElementName=SidebarDivider}" AutomationProperties.Name="Resize notes" />
             <Grid x:Name="EditorArea" Grid.Column="4" Background="{ThemeResource EditorPaperBrush}"
                   SizeChanged="EditorAreaSizeChanged">
@@ -278,10 +278,7 @@
                             <TextBlock x:Name="NotePath" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
                         </StackPanel>
                         <Button.Flyout>
-                            <MenuFlyout>
-                                <MenuFlyoutItem Text="Reveal in Explorer" Click="RevealNoteClicked" />
-                                <MenuFlyoutItem Text="Copy path" Click="CopyPathClicked" />
-                            </MenuFlyout>
+                            <MenuFlyout Opening="PathMenuOpening" />
                         </Button.Flyout>
                     </Button>
                     <Border x:Name="PathStatusDivider" Grid.Column="2" Style="{StaticResource ToolbarSeparator}" Margin="0" />

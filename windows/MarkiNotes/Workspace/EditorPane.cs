@@ -232,21 +232,29 @@ public sealed partial class MainWindow
         catch (Exception error) { ShowError(error); }
     }
 
-    private void CopyPathClicked(object sender, RoutedEventArgs args)
+    private void PathMenuOpening(object sender, object args)
     {
-        if (note is null) return;
-        var data = new DataPackage();
-        data.SetText(note.Path);
-        Clipboard.SetContent(data);
+        var menu = (MenuFlyout)sender;
+        menu.Items.Clear();
+        if (vault is { } current && note is { } opened) AddPathActions(menu.Items, current, opened.Path);
     }
 
-    private void RevealNoteClicked(object sender, RoutedEventArgs args)
+    private void AddPathActions(IList<MenuFlyoutItemBase> items, VaultFolder current, string path)
     {
-        if (note is null) return;
-        try
+        AddMenuAction(items, "Copy relative path", () => CopyText(Relative(current, path)));
+        AddMenuAction(items, "Copy full path", () => CopyText(path));
+        AddMenuAction(items, "Reveal in Explorer", () =>
         {
-            using var process = Process.Start("explorer.exe", $"/select,\"{note.Path}\"");
-        }
-        catch (Exception error) { ShowError(error); }
+            using var process = Process.Start("explorer.exe", $"/select,\"{path}\"");
+            return Task.CompletedTask;
+        });
+    }
+
+    private static Task CopyText(string text)
+    {
+        var data = new DataPackage();
+        data.SetText(text);
+        Clipboard.SetContent(data);
+        return Task.CompletedTask;
     }
 }

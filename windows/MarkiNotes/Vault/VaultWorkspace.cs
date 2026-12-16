@@ -12,6 +12,7 @@ public sealed partial class MainWindow
     private string? selectedFolder;
     private DateTime nextFullScan;
     private bool refreshing;
+    private int scanVersion;
     private bool updatingLists;
     private bool diskConflict;
     private VaultLinks? links;
@@ -195,6 +196,64 @@ public sealed partial class MainWindow
         if (name is not null) vault.CreateFolder(selectedFolder, name);
     }
 
+    private async Task NewNoteInFolderAsync(VaultFolder current, string folder)
+    {
+        if (!editorReady || !await ConfirmChangesAsync()) return;
+        var path = current.CreateNoteIn(folder);
+        selectedFolder = folder;
+        SearchBox.Text = "";
+        await LoadNoteAsync(MarkdownFile.Open(path));
+        await RefreshVaultAsync(current, workspaceAction: true);
+    }
+
+    private async Task NewSubfolderAsync(VaultFolder current, string folder)
+    {
+        var name = await PromptAsync("New subfolder", "Untitled Folder");
+        if (name is null || !await ConfirmChangesAsync()) return;
+        current.CreateFolder(folder, name);
+        await RefreshVaultAsync(current, workspaceAction: true);
+    }
+
+    private async Task RenameFolderAsync(VaultFolder current, string folder)
+    {
+        var name = await PromptAsync("Rename folder", Path.GetFileName(folder), "Rename");
+        if (name is not null) await RelocateFolderAsync(current, folder, ParentFolder(folder), name);
+    }
+
+    private static string? ParentFolder(string relative) =>
+        relative.LastIndexOf('/') is var index && index >= 0 ? relative[..index] : null;
+
+    private async Task TrashFolderAsync(VaultFolder current, string folder)
+    {
+        var count = searchDocuments.Count(match => VaultFolder.InSubtree(match.Entry.Relative, folder));
+        var dialog = new ContentDialog
+        {
+            Title = $"Move “{Path.GetFileName(folder)}” to Trash?",
+            Content = $"The folder and all its contents will be moved to Trash, including {count} {(count == 1 ? "note" : "notes")}.",
+            PrimaryButtonText = "Move to Trash",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = Workspace.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || !await ConfirmChangesAsync()) return;
+        var path = current.VerifyFolder(folder);
+        await Task.Run(() =>
+        {
+            if (current.UsesLocalTrash) current.MoveToLocalTrash(path, directory: true);
+            else Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path,
+                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        });
+        if (note is not null && VaultFolder.InSubtree(Relative(current, note.Path), folder)) ClearNote();
+        if (selectedFolder is not null && VaultFolder.InSubtree(selectedFolder, folder)) selectedFolder = null;
+        if (terminalFolder is not null && VaultFolder.InSubtree(Relative(current, terminalFolder), folder)) terminalFolder = null;
+        if (preferences.Pins.TryGetValue(current.Root, out var pins))
+            pins.RemoveAll(path => VaultFolder.InSubtree(path, folder));
+        current.Invalidate();
+        SavePreferences();
+        await RefreshVaultAsync(current, workspaceAction: true);
+    }
+
     private async Task<string?> PromptAsync(string title, string initialValue, string primary = "Create")
     {
         var field = new TextBox { Text = initialValue };
@@ -270,8 +329,9 @@ public sealed partial class MainWindow
         finally { refreshing = false; }
     }
 
-    private async Task RefreshVaultAsync(VaultFolder current)
+    private async Task RefreshVaultAsync(VaultFolder current, bool workspaceAction = false)
     {
+        var version = ++scanVersion;
         var query = SearchBox.Text.Trim();
         var openedPath = note?.Path;
         var openedText = note?.Text;
@@ -286,8 +346,8 @@ public sealed partial class MainWindow
             Trace($"refresh query='{query}' notes={snapshot.Notes.Count} matches={matches.Length} in {stopwatch.ElapsedMilliseconds}ms");
             return (snapshot.Folders, Matches: matches, Links: current.Index(snapshot, openedPath, openedText));
         });
-        if (closing || !ReferenceEquals(current, vault)) return;
-        if (busy)
+        if (closing || version != scanVersion || !ReferenceEquals(current, vault)) return;
+        if (busy && !workspaceAction)
         {
             current.Invalidate();
             return;
@@ -295,7 +355,8 @@ public sealed partial class MainWindow
         EnsureSearchTimer();
         searchDocuments = result.Matches;
         vaultFolders = result.Folders;
-        if (!result.Folders.Contains(selectedFolder)) selectedFolder = null;
+        if (selectedFolder is not null)
+            selectedFolder = result.Folders.FirstOrDefault(folder => SamePath(folder, selectedFolder));
         links = result.Links;
         // Autocomplete names rarely change; sending thousands of them on every refresh is wasteful.
         var names = links.Completions;
@@ -304,7 +365,7 @@ public sealed partial class MainWindow
             sentNoteNames = names;
             await editor.SetNoteNamesAsync(names);
         }
-        if (!closing && ReferenceEquals(current, vault) && !searchRefresh!.IsRunning)
+        if (!closing && ReferenceEquals(current, vault) && (workspaceAction || !searchRefresh!.IsRunning))
             await ApplyFilterAsync();
     }
 
@@ -469,7 +530,7 @@ public sealed partial class MainWindow
     private static string? RelativeFolder(VaultFolder current, string path)
     {
         var relative = Relative(current, path);
-        return relative.Contains('/') ? relative[..relative.LastIndexOf('/')] : null;
+        return ParentFolder(relative);
     }
 
     private static bool SamePath(string? left, string? right) => StringComparer.OrdinalIgnoreCase.Equals(left, right);

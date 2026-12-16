@@ -66,6 +66,27 @@ public sealed class VaultLinksTests
         Assert.Equal("[[../Projects/Sibling]] ![figure](../Projects/figure.png)", text);
     }
 
+    [Fact]
+    public void MovingFolderRewritesLinksToNotesAndAssetsAndRebasesOutgoingLinks()
+    {
+        var note = At("Old", "Nested", "Note.md");
+        var peer = At("Old", "Peer.md");
+        var image = At("Old", "image.png");
+        var outside = At("Outside.md");
+        var index = MakeIndex((note, ["Alias"]), (peer, []), (outside, [])).WithAttachments([image]);
+        var rewriter = new LinkRewriter(index, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [note] = At("Archive", "Old", "Nested", "Note.md"),
+            [peer] = At("Archive", "Old", "Peer.md"),
+            [image] = At("Archive", "Old", "image.png")
+        });
+
+        Assert.Equal(("[[Archive/Old/Nested/Note]] [Note](Archive/Old/Nested/Note.md) ![Image](/Archive/Old/image.png) [[Alias]]", 3),
+            rewriter.Rewrite("[[Old/Nested/Note]] [Note](Old/Nested/Note.md) ![Image](/Old/image.png) [[Alias]]", outside));
+        Assert.Equal(("[Peer](../Peer.md) [Outside](../../../Outside.md)", 1),
+            rewriter.Rewrite("[Peer](../Peer.md) [Outside](../../Outside.md)", note));
+    }
+
     private static string At(params string[] parts) => Path.Combine([Root, .. parts]);
 
     private static VaultLinks MakeIndex(params (string Path, string[] Aliases)[] notes) =>

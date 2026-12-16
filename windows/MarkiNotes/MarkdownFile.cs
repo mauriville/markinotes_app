@@ -38,6 +38,9 @@ internal sealed class MarkdownFile
 
     public static MarkdownFile Open(string path) => new(path, File.ReadAllBytes(path));
 
+    // The parent directory has already moved; retain the original bytes for conflict checks.
+    public void Rebase(string path) => Path = path;
+
     public void MoveTo(string destination)
     {
         if (HasChangedOnDisk()) throw new IOException("The note changed on disk before it could be moved.");
@@ -46,13 +49,13 @@ internal sealed class MarkdownFile
     }
 
     /// <summary>Cheap check first: only reads the file when its size or timestamp moved.</summary>
-    public bool HasChangedOnDisk()
+    public bool HasChangedOnDisk(bool verifyBytes = false)
     {
         try
         {
             var file = new FileInfo(Path);
             if (!file.Exists) return true;
-            if (file.Length == savedBytes.LongLength && file.LastWriteTimeUtc == savedWriteTime) return false;
+            if (!verifyBytes && file.Length == savedBytes.LongLength && file.LastWriteTimeUtc == savedWriteTime) return false;
             var bytes = File.ReadAllBytes(Path);
             if (bytes.AsSpan().SequenceEqual(savedBytes))
             {
@@ -97,7 +100,9 @@ internal sealed class MarkdownFile
         return hasBom ? Bom.Concat(body).ToArray() : body;
     }
 
-    public void Save()
+    public void Save() => Save(verifyBytes: false);
+
+    public void Save(bool verifyBytes)
     {
         if (!Dirty) return;
 
@@ -110,7 +115,7 @@ internal sealed class MarkdownFile
                 stream.Write(bytes);
                 stream.Flush(flushToDisk: true);
             }
-            if (HasChangedOnDisk())
+            if (HasChangedOnDisk(verifyBytes))
                 throw new IOException("The file changed on disk. Your edits are still open in MarkiNotes.");
 
             File.Replace(temporary, Path, null);

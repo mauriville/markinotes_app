@@ -113,35 +113,37 @@ public sealed partial class MainWindow
     {
         menu.Items.Clear();
         if (vault is not { } current) return;
-        Add("Rename…", async () =>
+        AddMenuAction(menu.Items, "Rename…", async () =>
         {
             if (await SelectNoteAsync(entry)) await RenameNoteAsync();
-        }, menu.Items);
-        Add(IsPinned(current, entry.Relative) ? "Unpin" : "Pin", () =>
+        });
+        AddMenuAction(menu.Items, IsPinned(current, entry.Relative) ? "Unpin" : "Pin", () =>
         {
             TogglePin(current, entry.Relative);
             return Task.CompletedTask;
-        }, menu.Items);
+        });
         var moves = new MenuFlyoutSubItem { Text = "Move to folder" };
         foreach (var folder in vaultFolders.Prepend(null))
         {
             if (SamePath(folder, entry.Folder)) continue;
-            Add(folder ?? "Vault root", async () =>
+            AddMenuAction(moves.Items, folder ?? "Vault root", async () =>
             {
                 if (await SelectNoteAsync(entry) && note is { } opened)
                     await RelocateNoteAsync(current, opened, current.NoteDestination(folder, Path.GetFileName(entry.Path)));
-            }, moves.Items);
+            });
         }
         if (moves.Items.Count > 0) menu.Items.Add(moves);
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add("Move to Trash…", () => TrashNoteAsync(entry), menu.Items);
+        AddPathActions(menu.Items, current, entry.Path);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddMenuAction(menu.Items, "Move to Trash…", () => TrashNoteAsync(entry));
+    }
 
-        void Add(string text, Func<Task> action, IList<MenuFlyoutItemBase> items)
-        {
-            var item = new MenuFlyoutItem { Text = text };
-            item.Click += async (_, _) => await RunWorkspaceActionAsync(action);
-            items.Add(item);
-        }
+    private void AddMenuAction(IList<MenuFlyoutItemBase> items, string text, Func<Task> action, bool enabled = true)
+    {
+        var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled && !busy };
+        item.Click += async (_, _) => await RunWorkspaceActionAsync(action);
+        items.Add(item);
     }
 
     private async Task TrashNoteAsync(VaultFolder.Entry entry)

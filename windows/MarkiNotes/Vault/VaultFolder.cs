@@ -104,8 +104,13 @@ internal sealed partial class VaultFolder : IDisposable
             "current" => currentNoteFolder ?? folder,
             _ => folder
         };
-        var directory = CheckedFolder(relative);
-        Directory.CreateDirectory(directory);
+        return CreateUntitledNote(Directory.CreateDirectory(CheckedFolder(relative)).FullName);
+    }
+
+    public string CreateNoteIn(string folder) => CreateUntitledNote(VerifyFolder(folder));
+
+    private string CreateUntitledNote(string directory)
+    {
         for (int suffix = 1; ; suffix++)
         {
             var name = suffix == 1 ? "Untitled.md" : $"Untitled {suffix}.md";
@@ -122,11 +127,58 @@ internal sealed partial class VaultFolder : IDisposable
 
     public void CreateFolder(string? folder, string name)
     {
-        if (name.Length == 0 || name.Contains('/')) throw new IOException("Enter a single folder name.");
+        ValidateComponent(name);
+        if (folder is not null) VerifyFolder(folder);
         var relative = folder is null ? name : $"{folder}/{name}";
         var directory = CheckedFolder(relative);
         if (Directory.Exists(directory)) throw new IOException("That folder already exists.");
         Directory.CreateDirectory(directory);
+        Invalidate();
+    }
+
+    public string VerifyFolder(string? relative)
+    {
+        var path = CheckedFolder(relative);
+        if (relative is null) return path;
+        var settings = ReadSettings();
+        var parent = path;
+        while (!parent.Equals(Root, StringComparison.OrdinalIgnoreCase))
+        {
+            const FileAttributes mask = FileAttributes.Directory | FileAttributes.Hidden |
+                FileAttributes.System | FileAttributes.ReparsePoint;
+            if ((File.GetAttributes(parent) & mask) != FileAttributes.Directory ||
+                settings.Excludes(Path.GetRelativePath(Root, parent).Replace('\\', '/')))
+                throw new IOException("The path does not point to a managed vault folder.");
+            parent = Path.GetDirectoryName(parent)!;
+        }
+        return path;
+    }
+
+    internal static bool InSubtree(string path, string folder) =>
+        path.Equals(folder, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    public string FolderDestination(string source, string? parent, string name)
+    {
+        ValidateComponent(name);
+        VerifyFolder(source);
+        var relative = parent is null ? name : $"{parent}/{name}";
+        if (parent is not null && InSubtree(parent, source))
+            throw new IOException("A folder cannot be moved into itself or its descendants.");
+        VerifyFolder(parent);
+        var destination = CheckedFolder(relative);
+        if (!source.Equals(relative, StringComparison.OrdinalIgnoreCase) &&
+            (File.Exists(destination) || Directory.Exists(destination)))
+            throw new IOException("A file or folder already exists at the destination.");
+        return destination;
+    }
+
+    public void MoveFolder(string source, string? parent, string name)
+    {
+        var destination = FolderDestination(source, parent, name);
+        var original = VerifyFolder(source);
+        if (original == destination) return;
+        Directory.Move(original, destination);
         Invalidate();
     }
 
@@ -268,9 +320,14 @@ internal sealed partial class VaultFolder : IDisposable
 
     private sealed record CachedNote(string Path, DateTime Modified, long Length, string Text);
 
-    public void MoveToLocalTrash(string path)
+    public void MoveToLocalTrash(string path, bool directory = false)
     {
-        VerifyNotePath(path);
+        if (directory)
+        {
+            var relative = Path.GetRelativePath(Root, path).Replace('\\', '/');
+            VerifyFolder(relative);
+        }
+        else VerifyNotePath(path);
         var trash = Path.Combine(Root, ".trash");
         Directory.CreateDirectory(trash);
         if (File.GetAttributes(trash).HasFlag(FileAttributes.ReparsePoint))
@@ -278,9 +335,15 @@ internal sealed partial class VaultFolder : IDisposable
         for (var index = 1; ; index++)
         {
             var name = index == 1 ? Path.GetFileName(path) :
+                directory ? $"{Path.GetFileName(path)} {index}" :
                 $"{Path.GetFileNameWithoutExtension(path)} {index}{Path.GetExtension(path)}";
             var target = Path.Combine(trash, name);
-            try { File.Move(path, target); break; }
+            try
+            {
+                if (directory) Directory.Move(path, target);
+                else File.Move(path, target);
+                break;
+            }
             catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { }
         }
         Invalidate();

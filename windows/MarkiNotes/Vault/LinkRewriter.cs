@@ -2,10 +2,13 @@ using System.Text.RegularExpressions;
 
 namespace MarkiNotes;
 
-internal sealed class LinkRewriter(VaultLinks before, string source, string destination)
+internal sealed class LinkRewriter(VaultLinks before, IReadOnlyDictionary<string, string> pathsMoved)
 {
-    private readonly VaultLinks after = before.Relocated(source, destination);
+    private readonly VaultLinks after = before.Relocated(pathsMoved);
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
+
+    public LinkRewriter(VaultLinks before, string source, string destination)
+        : this(before, new Dictionary<string, string>(Paths) { [source] = destination }) { }
 
     // Consume code and comments before matching links inside them.
     private static readonly Regex Tokens = new("""
@@ -23,9 +26,10 @@ internal sealed class LinkRewriter(VaultLinks before, string source, string dest
 
     public (string Text, int Count) Rewrite(string text, string note)
     {
+        if (!text.Contains('[')) return (text, 0);
         var count = 0;
         var previousFolder = Path.GetDirectoryName(note)!;
-        var folder = Paths.Equals(note, source) ? Path.GetDirectoryName(destination)! : previousFolder;
+        var folder = Path.GetDirectoryName(pathsMoved.GetValueOrDefault(note, note))!;
         var moved = !Paths.Equals(folder, previousFolder);
         var rewritten = Tokens.Replace(text, match =>
         {
@@ -37,9 +41,9 @@ internal sealed class LinkRewriter(VaultLinks before, string source, string dest
             var path = Uri.UnescapeDataString(raw);
             var oldTarget = before.Resolve(path, wiki, previousFolder);
             if (oldTarget is null) return match.Value;
-            var renamed = Paths.Equals(oldTarget, source);
+            var renamed = pathsMoved.TryGetValue(oldTarget, out var destination);
             if (!renamed && !moved) return match.Value;
-            var wanted = renamed ? destination : oldTarget;
+            var wanted = destination ?? oldTarget;
             var relative = path.StartsWith("./") || path.StartsWith("../") || (!wiki && !path.StartsWith('/'));
             var shortName = wiki && !path.Contains('/');
             var implicitExtension = !VaultLinks.IsMarkdown(path);
@@ -47,7 +51,7 @@ internal sealed class LinkRewriter(VaultLinks before, string source, string dest
                 ? VaultLinks.WithoutExtension(Path.GetFileName(oldTarget)) : Path.GetFileName(oldTarget));
             if (Paths.Equals(after.Resolve(path, wiki, folder), wanted) && !(relative && moved) &&
                 !(shortName && bareName && after.IsAmbiguous(path)) &&
-                !(renamed && bareName && Paths.Equals(source, destination) && source != destination))
+                !(renamed && bareName && Paths.Equals(oldTarget, wanted) && oldTarget != wanted))
                 return match.Value;
 
             string replacement;

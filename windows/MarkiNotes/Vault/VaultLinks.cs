@@ -27,8 +27,9 @@ internal sealed class VaultLinks
         .Concat(aliases.Where(group => group.Count() == 1 && group.Key.IndexOfAny(['#', '|', '[', ']', '/']) < 0)
             .Select(group => group.Key)).Distinct(Paths).Order(Paths).ToArray();
 
-    public VaultLinks Relocated(string from, string to) => new(root,
-        noteAliases.ToDictionary(pair => Paths.Equals(pair.Key, from) ? to : pair.Key, pair => pair.Value, Paths), assets);
+    public VaultLinks Relocated(IReadOnlyDictionary<string, string> moved) => new(root,
+        noteAliases.ToDictionary(pair => moved.GetValueOrDefault(pair.Key, pair.Key), pair => pair.Value, Paths),
+        assets.Select(path => moved.GetValueOrDefault(path, path)));
 
     public string Relative(string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
     public bool IsNote(string path) => noteAliases.ContainsKey(path);
