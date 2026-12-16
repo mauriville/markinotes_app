@@ -104,13 +104,15 @@
                     </Button>
                 </StackPanel>
             </Grid>
-            <Thumb x:Name="SidebarDivider" Grid.Column="1" Width="5" DragDelta="ResizeSidebar"
+            <Thumb x:Name="SidebarDivider" Grid.Column="1" Width="7" DragDelta="ResizeSidebar"
                    DragCompleted="SaveWorkspaceLayout" AutomationProperties.Name="Resize folders">
                 <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                        <Grid Background="Transparent">
+                        <local:ResizeHandle Background="Transparent">
                             <Border Width="1" HorizontalAlignment="Center" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                        </Grid>
+                            <Border x:Name="HoverLine" Width="2" HorizontalAlignment="Center" Opacity="0"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                        </local:ResizeHandle>
                     </ControlTemplate>
                 </Thumb.Template>
             </Thumb>
@@ -154,7 +156,7 @@
                            VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
-            <Thumb x:Name="NotesDivider" Grid.Column="3" Width="5" DragDelta="ResizeNotes" DragCompleted="SaveWorkspaceLayout"
+            <Thumb x:Name="NotesDivider" Grid.Column="3" Width="7" DragDelta="ResizeNotes" DragCompleted="SaveWorkspaceLayout"
                    Template="{Binding Template, ElementName=SidebarDivider}" AutomationProperties.Name="Resize notes" />
             <Grid x:Name="EditorArea" Grid.Column="4" Background="{ThemeResource EditorPaperBrush}"
                   SizeChanged="EditorAreaSizeChanged">
@@ -235,14 +237,16 @@
                     <TextBlock Text="No note selected" Style="{ThemeResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                     <TextBlock Text="Choose a note or press Ctrl+N." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <Thumb x:Name="TerminalDivider" Grid.Row="3" Height="5" Visibility="Collapsed"
+                <Thumb x:Name="TerminalDivider" Grid.Row="3" Height="7" Visibility="Collapsed"
                        DragDelta="ResizeTerminal" DragCompleted="SaveWorkspaceLayout"
                        AutomationProperties.Name="Resize terminal">
                     <Thumb.Template>
                         <ControlTemplate TargetType="Thumb">
-                            <Grid Background="Transparent">
+                            <local:ResizeHandle Background="Transparent" ResizesHeight="True">
                                 <Border Height="1" VerticalAlignment="Center" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            </Grid>
+                                <Border x:Name="HoverLine" Height="2" VerticalAlignment="Center" Opacity="0"
+                                        Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                            </local:ResizeHandle>
                         </ControlTemplate>
                     </Thumb.Template>
                 </Thumb>
