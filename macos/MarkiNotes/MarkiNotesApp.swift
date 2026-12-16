@@ -348,7 +348,7 @@ struct Workspace: View {
             } else if terminal == nil {
                 ContentUnavailableView("No Note Selected", systemImage: "note.text",
                                        description: Text("Choose a note or press ⌘N to start one."))
-                    .frame(minHeight: 190, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity)
             }
             if let terminal {
                 VStack(alignment: .leading, spacing: 0) {
