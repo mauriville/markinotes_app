@@ -1,13 +1,27 @@
-.PHONY: build editor icons mac mac-ui win run test
+.PHONY: build editor icons mac mac-ui win win-test run test
 
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+build: win
+else
+PYTHON ?= python3
 build: mac
+endif
 
 editor:
 	cd editor && npm ci && npm run build
 
 icons:
-	python3 branding/build-icons.py
+	$(PYTHON) branding/build-icons.py
 
+ifeq ($(OS),Windows_NT)
+mac mac-ui:
+	@echo $@ requires macOS.
+	@exit 1
+
+run: build
+	dotnet run --project windows/MarkiNotes --no-build
+else
 mac: editor
 	mkdir -p macos/MarkiNotes/Resources/editor
 	rsync -a --delete editor/dist/ macos/MarkiNotes/Resources/editor/
@@ -22,9 +36,13 @@ mac-ui: mac
 
 run: build
 	open build/Build/Products/Debug/MarkiNotes.app
+endif
 
 win:
 	dotnet build windows/MarkiNotes.slnx
+
+win-test:
+	dotnet test windows/MarkiNotes.Tests
 
 test:
 	cd editor && npm test
