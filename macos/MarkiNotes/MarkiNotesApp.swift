@@ -209,12 +209,12 @@ struct Workspace: View {
                 }
             })) {
                 Section {
-                    Label("All Notes", systemImage: "tray.full")
+                    sidebarLabel("All Notes", icon: "tray.full")
                         .tag(root)
                         .listRowBackground(vault.folder == nil ? ThemedListSelection(theme: colorTheme) : nil)
                     ForEach(vault.folders, id: \.self) { folder in
                         let path = vault.relative(folder)
-                        Label(folder.lastPathComponent, systemImage: "folder")
+                        sidebarLabel(folder.lastPathComponent, icon: "folder")
                             .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 13)
                             .help(path)
                             .tag(folder)
@@ -224,7 +224,6 @@ struct Workspace: View {
                 } header: { Text(root.lastPathComponent) }
             }
             .listStyle(.sidebar)
-            .listItemTint(colorTheme.color)
             Divider()
             HStack {
                 Menu {
@@ -245,6 +244,17 @@ struct Workspace: View {
                     .accessibilityLabel("New Folder")
             }.padding(10).background(.bar)
         }
+    }
+
+    private func sidebarLabel(_ title: String, icon: String) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: icon)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(colorTheme.color)
+        }
+        .listItemTint(colorTheme.color)
     }
 
     private var noteActionsButton: some View {
