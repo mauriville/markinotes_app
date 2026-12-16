@@ -1,5 +1,6 @@
 using MarkiNotes.Terminal;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace MarkiNotes;
@@ -38,15 +39,20 @@ public sealed partial class MainWindow
         await ShowTerminalAsync(current);
     }
 
-    private async Task OpenFolderInTerminalAsync(VaultFolder current, string folder)
+    private void AddTerminalAction(IList<MenuFlyoutItemBase> items, VaultFolder current, string? folder)
     {
-        if (!await ConfirmChangesAsync()) return;
-        var directory = current.VerifyFolder(folder);
-        if (note is not null && !SamePath(Path.GetDirectoryName(note.Path), directory)) ClearNote();
-        selectedFolder = folder;
-        await ApplyFilterAsync();
-        terminalFolder = directory;
-        await ShowTerminalAsync(current, restart: true);
+        var item = new MenuFlyoutItem { Text = "Open in Terminal", IsEnabled = !busy };
+        item.Click += async (_, _) =>
+        {
+            if (busy || closing || !ReferenceEquals(vault, current)) return;
+            try
+            {
+                terminalFolder = current.VerifyFolder(folder);
+                await ShowTerminalAsync(current, restart: true);
+            }
+            catch (Exception error) { ShowError(error); }
+        };
+        items.Add(item);
     }
 
     private async Task ShowTerminalAsync(VaultFolder current, bool restart = false)
@@ -82,9 +88,7 @@ public sealed partial class MainWindow
 
     private string TerminalDirectory(VaultFolder current)
     {
-        var folder = terminalFolder ?? (note is not null ? Path.GetDirectoryName(note.Path) :
-            selectedFolder is not null ? Path.Combine(current.Root, selectedFolder) : current.Root);
-        return Directory.Exists(folder) ? folder! : current.Root;
+        return Directory.Exists(terminalFolder) ? terminalFolder! : current.Root;
     }
 
     private void SetTerminalVisible(bool visible)

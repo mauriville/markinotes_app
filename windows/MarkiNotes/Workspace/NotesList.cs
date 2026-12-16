@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         if (moves.Items.Count > 0) menu.Items.Add(moves);
         menu.Items.Add(new MenuFlyoutSeparator());
         AddPathActions(menu.Items, current, entry.Path);
+        AddTerminalAction(menu.Items, current, entry.Folder);
         menu.Items.Add(new MenuFlyoutSeparator());
         AddMenuAction(menu.Items, "Move to Trash…", () => TrashNoteAsync(entry));
     }

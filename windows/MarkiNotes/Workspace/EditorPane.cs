@@ -236,7 +236,9 @@ public sealed partial class MainWindow
     {
         var menu = (MenuFlyout)sender;
         menu.Items.Clear();
-        if (vault is { } current && note is { } opened) AddPathActions(menu.Items, current, opened.Path);
+        if (vault is not { } current || note is not { } opened) return;
+        AddPathActions(menu.Items, current, opened.Path);
+        AddTerminalAction(menu.Items, current, RelativeFolder(current, opened.Path));
     }
 
     private void AddPathActions(IList<MenuFlyoutItemBase> items, VaultFolder current, string path)

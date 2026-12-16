@@ -163,7 +163,7 @@ public sealed partial class MainWindow
         if (moves.Items.Count > 0) menu.Items.Add(moves);
         menu.Items.Add(new MenuFlyoutSeparator());
         AddPathActions(menu.Items, current, path);
-        AddMenuAction(menu.Items, "Open in Terminal", () => OpenFolderInTerminalAsync(current, folder));
+        AddTerminalAction(menu.Items, current, folder);
         menu.Items.Add(new MenuFlyoutSeparator());
         AddMenuAction(menu.Items, "Move to Trash…", () => TrashFolderAsync(current, folder));
     }

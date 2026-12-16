@@ -116,6 +116,7 @@ struct Workspace: View {
     @Binding var editorMode: EditorMode
     @State private var editorActions = EditorActions()
     @State private var terminalFolder: URL?
+    @State private var terminalSession = UUID()
     private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -276,6 +277,7 @@ struct Workspace: View {
         .disabled(vault.isRelocating)
         Divider()
         pathActions(url)
+        Button("Open in Terminal") { openInTerminal(url.deletingLastPathComponent()) }
         Divider()
         Button("Move to Trash", role: .destructive) { vault.trash(url) }
     }
@@ -303,13 +305,7 @@ struct Workspace: View {
         .disabled(vault.isRelocating)
         Divider()
         pathActions(folder)
-        Button("Open in Terminal") {
-            guard vault.flush() else { return }
-            if vault.selected?.deletingLastPathComponent() != folder { vault.select(nil) }
-            vault.folder = folder
-            terminalFolder = folder
-            showTerminal = true
-        }
+        Button("Open in Terminal") { openInTerminal(folder) }
         Divider()
         Button("Move to Trash…", role: .destructive) { vault.confirmTrashFolder(folder) }
             .disabled(vault.isRelocating)
@@ -327,9 +323,14 @@ struct Workspace: View {
         NSPasteboard.general.setString(path, forType: .string)
     }
 
+    private func openInTerminal(_ folder: URL) {
+        terminalFolder = folder
+        terminalSession = UUID()
+        showTerminal = true
+    }
+
     private func detail(_ root: URL) -> some View {
-        let folder = vault.selected?.deletingLastPathComponent() ?? vault.folder ?? root
-        return VSplitView {
+        VSplitView {
             Group {
                 if vault.selected != nil {
                     MarkdownEditor(vault: vault, token: vault.editorToken, mode: editorMode, actions: editorActions)
@@ -342,7 +343,7 @@ struct Workspace: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Label("Terminal", systemImage: "terminal")
                         .font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
-                    VaultTerminal(folder: terminalFolder ?? folder).id(terminalFolder ?? root)
+                    VaultTerminal(folder: terminalFolder ?? root).id(terminalSession).id(root)
                 }.frame(minHeight: 105, idealHeight: 215)
             }
         }
@@ -417,6 +418,7 @@ struct Workspace: View {
     private func notePath(_ note: URL) -> some View {
         Menu {
             pathActions(note)
+            Button("Open in Terminal") { openInTerminal(note.deletingLastPathComponent()) }
         } label: {
             Label {
                 Text(vault.relative(note))
