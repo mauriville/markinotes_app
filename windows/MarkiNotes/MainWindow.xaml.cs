@@ -19,15 +19,17 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        var theme = ColorThemes.Find(preferences.ColorTheme);
+        var theme = ThemePalette.Find(preferences.ColorTheme);
         colors = new ColorThemes(theme);
         InitializeComponent();
+        Activated += (_, args) => colors.SetWindowActive(args.WindowActivationState != WindowActivationState.Deactivated);
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "MarkiNotes.ico"));
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(WindowTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         WindowTitleBar.LayoutUpdated += (_, _) => UpdateTitleBarRegions();
         InitializeTerminal();
+        terminal.SetTheme(theme);
         editor = new EditorHost(EditorView, theme.Id);
         autosave = DispatcherQueue.CreateTimer();
         autosave.Interval = TimeSpan.FromMilliseconds(450);
@@ -220,12 +222,15 @@ public sealed partial class MainWindow : Window
         UpdateEditorControls();
     }
 
-    private void ShowError(Exception error)
+    private void ShowError(Exception error, string? context = null)
     {
-        Trace($"error {error.GetType().Name}: {error.Message}");
+        Trace($"error {context}: {error}");
         var bar = vault is null ? WelcomeNotice : Notice;
         bar.Severity = InfoBarSeverity.Error;
-        bar.Message = error.Message;
+        var detail = string.IsNullOrWhiteSpace(error.Message)
+            ? $"{error.GetType().Name} (0x{error.HResult:X8})"
+            : error.Message;
+        bar.Message = context is null ? detail : $"{context}: {detail}";
         bar.IsOpen = true;
     }
 

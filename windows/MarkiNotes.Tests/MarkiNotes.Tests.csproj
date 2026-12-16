@@ -13,6 +13,8 @@
     <Compile Include="..\MarkiNotes\Vault\VaultFolder.cs" Link="VaultFolder.cs" />
     <Compile Include="..\MarkiNotes\AppData.cs" Link="AppData.cs" />
     <Compile Include="..\MarkiNotes\Vault\VaultPreferences.cs" Link="VaultPreferences.cs" />
+    <Compile Include="..\MarkiNotes\Workspace\ThemePalette.cs" Link="ThemePalette.cs" />
+    <None Include="..\..\editor\style.css" Link="editor-style.css" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\MarkiNotes\Vault\VaultAttachments.cs" Link="VaultAttachments.cs" />
     <Compile Include="..\MarkiNotes\Editor\MediaRange.cs" Link="MediaRange.cs" />
     <Compile Include="..\MarkiNotes\Terminal\PseudoConsole.cs" Link="PseudoConsole.cs" />

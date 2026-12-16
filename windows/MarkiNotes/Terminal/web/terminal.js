@@ -14,10 +14,18 @@ terminal.loadAddon(fit);
 terminal.loadAddon(new WebLinksAddon.WebLinksAddon((_, uri) => send("link", { uri })));
 terminal.open(panel);
 
+let accents = null;
 function applyTheme() {
-  terminal.options.theme = dark.matches
-    ? { background: "#202023", foreground: "#e7e5eb", cursor: "#e7e5eb", selectionBackground: "#4d4765" }
-    : { background: "#fbfafb", foreground: "#27262b", cursor: "#27262b", selectionBackground: "#dcd5f1" };
+  const isDark = dark.matches;
+  const foreground = isDark ? "#e7e5eb" : "#27262b";
+  const accent = accents ? (isDark ? accents.dark : accents.light) : foreground;
+  terminal.options.theme = {
+    background: isDark ? "#202023" : "#fbfafb",
+    foreground,
+    cursor: accent,
+    selectionBackground: `${accent}52`,
+    selectionForeground: isDark ? "#ffffff" : "#000000"
+  };
 }
 applyTheme();
 dark.addEventListener("change", applyTheme);
@@ -58,6 +66,7 @@ bridge.addEventListener("message", ({ data }) => {
     case "clear": terminal.reset(); break;
     case "paste": terminal.paste(data.text); break;
     case "focus": layout(); terminal.focus(); break;
+    case "theme": accents = data; applyTheme(); break;
   }
 });
 layout();
