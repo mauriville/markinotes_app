@@ -1,4 +1,4 @@
-.PHONY: build editor icons mac mac-project mac-ui release-mac win win-test run site test
+.PHONY: build editor icons mac mac-project mac-ui release-mac release-win win win-test run site test
 
 ifeq ($(OS),Windows_NT)
 PYTHON ?= python
@@ -22,9 +22,16 @@ mac mac-ui release-mac:
 	@echo $@ requires macOS.
 	@exit 1
 
+release-win:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-win.ps1
+
 run: build
 	dotnet run --project windows/MarkiNotes --no-build
 else
+release-win:
+	@echo $@ requires Windows.
+	@exit 1
+
 mac-project: editor
 	mkdir -p macos/MarkiNotes/Resources/editor
 	rsync -a --delete editor/dist/ macos/MarkiNotes/Resources/editor/

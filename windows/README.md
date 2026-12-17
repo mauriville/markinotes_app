@@ -4,7 +4,7 @@ The Windows 11 app opens local Markdown vaults using the shared editor in WebVie
 
 Choose **Open vault…** to open an existing folder, or **Create vault…** to create one inside a folder you select. Search note names and contents in the title bar. Right-click a note to pin, duplicate, rename, move, or trash it. Right-click a folder to create a note or subfolder, rename or move it, or send it to Trash. Both menus can copy relative or full paths. MarkiNotes reopens the last vault on startup. In Obsidian vaults, it honors the new-note location, ignore filters, and local trash preference.
 
-Choose **Vaults → Theme** to change the app and Markdown editor colors. The six themes work in light and dark mode.
+Choose the **Theme** button in the sidebar to change the app and Markdown editor colors. The six themes work in light and dark mode.
 
 Edits save automatically. Press **Ctrl+S** to save immediately or **Ctrl+E** to toggle Reading. If your edits conflict with a disk change, MarkiNotes offers to reload from disk or save a recovered copy. Click **Conflict** in the status bar to reopen the dialog.
 
@@ -35,6 +35,8 @@ dotnet publish windows/MarkiNotes -c Release -o build/windows
 ```
 
 Run `build/windows/MarkiNotes.exe` from that folder. Distribute the whole folder: the executable needs the runtime files and shared editor beside it.
+
+To package the per-user installer and portable ZIP from the same publish, install Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --exact`) and run `make release-win`. See [release packaging](../releases/README.md#package-a-new-version) for the generated files and publishing steps.
 
 To smoke-test the published app with an isolated vault and WebView2 profile:
 

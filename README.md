@@ -2,7 +2,7 @@
 
 MarkiNotes is a desktop Markdown editor for notes on your own disk. Open any folder of Markdown files or an existing Obsidian vault. Your notes stay in their original folders as plain `.md` files.
 
-[Download for macOS](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-macOS.zip) · [First-launch instructions](releases/README.md) · [Try the browser demo](https://mauriville.github.io/markinotes_app/) · [Build from source](#build-from-source)
+[Download for macOS](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-macOS.zip) · [Download for Windows](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64-Setup.exe) · [Portable ZIP](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64.zip) · [First-launch instructions](releases/README.md) · [Try the browser demo](https://mauriville.github.io/markinotes_app/) · [Build from source](#build-from-source)
 
 ## What you can do
 
@@ -19,7 +19,7 @@ MarkiNotes honors supported Obsidian preferences for new-note locations, attachm
 | Platform | Status | Theme picker |
 | --- | --- | --- |
 | macOS 14+ | Native SwiftUI app with WKWebView | Settings → Appearance or View → Theme |
-| Windows 11, build 22621+ | [WinUI 3 preview](windows/README.md) with WebView2 | Vaults → Theme |
+| Windows 11 x64, build 22621+ | [WinUI 3](windows/README.md) with WebView2 | Theme button in the sidebar |
 
 Both apps use the same Markdown editor and renderer.
 
