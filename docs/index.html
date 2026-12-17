@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Try MarkiNotes, a desktop Markdown editor for local notes and Obsidian vaults.">
+  <title>MarkiNotes — Markdown for your own folders</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <header class="site-header shell">
+    <a class="brand" href="./"><img src="logo.svg" width="42" height="42" alt="">MarkiNotes</a>
+    <a href="https://github.com/mauriville/markinotes_app">GitHub</a>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="headline">
+      <div class="intro">
+        <h1 id="headline">Markdown for your own folders.</h1>
+        <p>Open a folder of notes or an Obsidian vault. Write, read, and organize the Markdown files already on your disk.</p>
+        <a class="primary-link" href="#build">Build from source</a>
+        <p class="platforms">macOS · Windows 11 preview</p>
+      </div>
+
+      <section class="demo" aria-labelledby="demo-title">
+        <h2 id="demo-title">Try the editor</h2>
+        <div class="demo-pane">
+          <div class="demo-bar">
+            <span class="filename"><span aria-hidden="true">#</span> field-notes.md</span>
+            <fieldset class="modes" id="modes" disabled>
+              <legend class="sr-only">Editor mode</legend>
+              <label><input type="radio" name="mode" value="livePreview" checked><span>Live Preview</span></label>
+              <label><input type="radio" name="mode" value="reading"><span>Reading</span></label>
+              <label><input type="radio" name="mode" value="source"><span>Source</span></label>
+            </fieldset>
+          </div>
+          <iframe id="editor-demo" title="Editable Markdown field notebook" aria-describedby="demo-help" hidden></iframe>
+          <p id="demo-status" class="demo-message" role="status">Enable JavaScript to try the editor. The desktop app works with local Markdown files.</p>
+          <div class="demo-bar demo-footer">
+            <fieldset class="themes" id="themes" disabled>
+              <legend class="sr-only">Editor color theme</legend>
+              <span aria-hidden="true">Theme</span>
+              <label data-color="blue" title="Blue"><input type="radio" name="theme" value="blue" aria-label="Blue" checked><span></span></label>
+              <label data-color="purple" title="Purple"><input type="radio" name="theme" value="purple" aria-label="Purple"><span></span></label>
+              <label data-color="green" title="Green"><input type="radio" name="theme" value="green" aria-label="Green"><span></span></label>
+              <label data-color="orange" title="Orange"><input type="radio" name="theme" value="orange" aria-label="Orange"><span></span></label>
+              <label data-color="rose" title="Rose"><input type="radio" name="theme" value="rose" aria-label="Rose"><span></span></label>
+              <label data-color="graphite" title="Graphite"><input type="radio" name="theme" value="graphite" aria-label="Graphite"><span></span></label>
+            </fieldset>
+          </div>
+        </div>
+        <p id="demo-help">Type in the sample, then switch modes. Edits aren’t saved. Vault links, local attachments, and Mermaid diagrams require the desktop app.</p>
+      </section>
+    </section>
+
+    <section class="features" aria-labelledby="features-title">
+      <h2 id="features-title">Inside the desktop app</h2>
+      <dl>
+        <div><dt>Write in Markdown</dt><dd>Switch between Source, Live Preview, and Reading. Use checklists, callouts, tables, math, Mermaid, and inline attachment previews.</dd></div>
+        <div><dt>Keep your vault connected</dt><dd>Search note names and contents, follow wiki links and aliases, and update links when notes or folders move.</dd></div>
+        <div><dt>Work from the folder</dt><dd>Pin or duplicate notes, copy paths, and open a terminal at the vault root or a specific folder. Choose from six color themes.</dd></div>
+      </dl>
+    </section>
+
+    <section id="build" class="build" aria-labelledby="build-title">
+      <div>
+        <h2 id="build-title">Build from source</h2>
+        <p>MarkiNotes is available as source for macOS and as a Windows 11 preview. Start with the prerequisites for your platform.</p>
+      </div>
+      <ul>
+        <li><a href="https://github.com/mauriville/markinotes_app#macos">macOS build instructions</a> <code>make mac</code></li>
+        <li><a href="https://github.com/mauriville/markinotes_app/tree/main/windows#build-and-run">Windows build instructions</a> <code>make build</code></li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer shell">
+    <span>MarkiNotes</span><a href="https://github.com/mauriville/markinotes_app">Source on GitHub</a>
+  </footer>
+</body>
+</html>

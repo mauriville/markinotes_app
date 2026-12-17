@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="header" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop stop-color="#7867a8"/>
+      <stop offset="0.5" stop-color="#60518c"/>
+      <stop offset="1" stop-color="#51437e"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0%" y2="100%">
+      <stop stop-color="#fff"/>
+      <stop offset="1" stop-color="#f0edf7"/>
+    </linearGradient>
+    <clipPath id="pad">
+      <rect x="100" y="100" width="824" height="824" rx="184"/>
+    </clipPath>
+  </defs>
+  <rect x="100" y="114" width="824" height="824" rx="184" fill="#211936" opacity=".25"/>
+  <g clip-path="url(#pad)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#paper)"/>
+    <path fill="#d8d0e9" d="M100 301h824v12H100zM100 906h824v18H100z"/>
+    <path fill="url(#header)" d="M100 100h824v201H100z"/>
+    <path fill="none" stroke="#cfc1ec" stroke-width="16" stroke-linecap="round"
+          stroke-dasharray="0 46" d="M282 258h460"/>
+    <g fill="none" stroke="#60518c" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m299 378-20 86m65-86-20 86m-58-60h94m-102 35h94"/>
+      <path d="M280 536h51m-51 112h51"/>
+      <path d="m286 736 42 28-42 28"/>
+    </g>
+    <path fill="none" stroke="#a49bb7" stroke-width="23" stroke-linecap="round"
+          d="M414 421h339M392 536h240M392 648h307M392 764h194"/>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="182" fill="none" stroke="#453762" stroke-opacity=".2" stroke-width="4"/>
+</svg>

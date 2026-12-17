@@ -1,4 +1,4 @@
-.PHONY: build editor icons mac mac-ui win win-test run test
+.PHONY: build editor icons mac mac-ui win win-test run site test
 
 ifeq ($(OS),Windows_NT)
 PYTHON ?= python
@@ -10,6 +10,9 @@ endif
 
 editor:
 	cd editor && npm ci && npm run build
+
+site: editor
+	node -e "const fs = require('node:fs'); fs.mkdirSync('docs/demo', { recursive: true }); fs.copyFileSync('editor/dist/index.html', 'docs/demo/index.html'); fs.copyFileSync('branding/logo.svg', 'docs/logo.svg');"
 
 icons:
 	$(PYTHON) branding/build-icons.py
