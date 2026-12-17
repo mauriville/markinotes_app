@@ -2,7 +2,9 @@
 
 The Windows 11 app opens local Markdown vaults using the shared editor in WebView2. Its three-pane workspace has a folder tree, a notes list with previews, and an editor with native formatting and status controls.
 
-Choose **Open vault…** to open an existing folder, or **Create vault…** to create one inside a folder you select. Search note names and contents in the title bar. Use the notes list’s right-click menu to pin, rename, move, or trash a note. The **Vaults** menu lists recent vaults, and MarkiNotes reopens the last vault on startup. In Obsidian vaults, it honors the new-note location, ignore filters, and local trash preference.
+Choose **Open vault…** to open an existing folder, or **Create vault…** to create one inside a folder you select. Search note names and contents in the title bar. Right-click a note to pin, duplicate, rename, move, or trash it. Right-click a folder to create a note or subfolder, rename or move it, or send it to Trash. Both menus can copy relative or full paths. MarkiNotes reopens the last vault on startup. In Obsidian vaults, it honors the new-note location, ignore filters, and local trash preference.
+
+Choose **Vaults → Theme** to change the app and Markdown editor colors. The six themes work in light and dark mode.
 
 Edits save automatically. Press **Ctrl+S** to save immediately or **Ctrl+E** to toggle Reading. If your edits conflict with a disk change, MarkiNotes offers to reload from disk or save a recovered copy. Click **Conflict** in the status bar to reopen the dialog.
 
@@ -12,7 +14,7 @@ Type `[[` to autocomplete note paths and Obsidian aliases. Click links in Readin
 
 Use **Attach file**, paste an image or copied files, or drop files into an editable note. Files outside the vault are copied into its attachment folder. MarkiNotes honors Obsidian’s attachment folder and link format preferences. Images display inline, supported audio and video play in the note, and PDFs show a first-page preview. Open an attachment from its preview or Ctrl-click to reveal it in Explorer. Other file types are revealed in Explorer.
 
-Open the **Terminal** from the left end of the status bar or with **Ctrl+`**. It starts PowerShell 7 if installed, otherwise Windows PowerShell, in the current note’s folder (or the selected folder or vault root). Drag the divider to resize it. Hiding the panel keeps its session running; closing or switching vaults, restarting the terminal, or quitting MarkiNotes ends the session and its child processes.
+Open the **Terminal** from the status bar or with **Ctrl+backtick**. It starts PowerShell 7 if installed, otherwise Windows PowerShell, at the vault root. Choose **Open in Terminal** from a note or folder menu to start a fresh shell in that location. Drag the divider to resize the panel. Hiding the default terminal keeps its session running; hiding a shell opened from a note or folder menu stops it. Closing or switching vaults, restarting the terminal, or quitting MarkiNotes ends the session.
 
 **Ctrl+C** copies selected text or interrupts the running command. **Ctrl+V**, **Ctrl+Shift+V**, or right-click pastes. Press **Enter** after the shell exits to restart it.
 

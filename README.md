@@ -1,35 +1,65 @@
 # MarkiNotes
 
-MarkiNotes is a desktop Markdown editor for local notes and Obsidian vaults. The [Windows 11 preview](windows/README.md) supports vault browsing, search, and Markdown editing.
+MarkiNotes is a desktop Markdown editor for notes on your own disk. Open any folder of Markdown files or an existing Obsidian vault. Your notes stay in their original folders as plain `.md` files.
 
-## Repository layout
+[Try the browser demo](https://mauriville.github.io/markinotes_app/) · [Build from source](#build-from-source)
+
+## What you can do
+
+- **Write and read:** Switch between Source, Live Preview, and Reading without changing files. Format notes with tables, checklists, callouts, math, and Mermaid diagrams.
+- **Navigate a vault:** Search note names and contents. Use wiki links, aliases, heading links, and block anchors. When you rename or move a note or folder, MarkiNotes can update affected links.
+- **Organize notes and folders:** Pin or duplicate notes, rename or move items, copy relative or full paths, and move unwanted items to Trash.
+- **Work with attachments:** Paste or drop files, display images and supported media inline, and preview the first page of a PDF.
+- **Make the workspace yours:** Choose from Blue, Purple, Green, Orange, Rose, and Graphite in both light and dark mode. Open the built-in terminal at the vault root or from a note or folder menu.
+
+MarkiNotes honors supported Obsidian preferences for new-note locations, attachments, link formatting and updates, ignored paths, and local trash.
+
+## Platforms
+
+| Platform | Status | Theme picker |
+| --- | --- | --- |
+| macOS 14+ | Native SwiftUI app with WKWebView | Settings → Appearance or View → Theme |
+| Windows 11, build 22621+ | [WinUI 3 preview](windows/README.md) with WebView2 | Vaults → Theme |
+
+Both apps use the same Markdown editor and renderer.
+
+## Keyboard shortcuts
+
+| Action | macOS | Windows |
+| --- | --- | --- |
+| New note | `⌘N` | `Ctrl+N` |
+| New folder | `⇧⌘N` | `Ctrl+Shift+N` |
+| Open vault | `⌘O` | `Ctrl+O` |
+| Search notes | `⇧⌘F` | `Ctrl+Shift+F` |
+| Toggle Reading | `⌘E` | `Ctrl+E` |
+| Toggle terminal | `⌘` + backtick | `Ctrl` + backtick |
+| Open Settings | `⌘,` | Use the Vaults menu for themes |
+
+## Build from source
+
+### macOS
+
+Install Xcode, XcodeGen, and Node.js with npm. From the repository root:
+
+```sh
+make mac    # Build build/Build/Products/Debug/MarkiNotes.app
+make run    # Build and launch the app
+```
+
+### Windows
+
+Install the .NET 10 SDK, Node.js with npm, and the WebView2 Evergreen Runtime if it isn't already present. With GNU Make, run `make build` from the repository root. For direct .NET commands and packaging instructions, see the [Windows guide](windows/README.md#build-and-run).
+
+## Development
 
 | Path | Purpose |
 | --- | --- |
-| `macos/` | SwiftUI app, native vault and terminal integrations, XCTest suite, and XcodeGen configuration |
-| `windows/` | WinUI 3 app, WebView2 editor host, and .NET tests |
-| `editor/` | Shared CodeMirror editor, Markdown rendering, styles, and web tests |
-| `Makefile` | Build, run, and editor test commands |
+| [`macos/`](macos/) | SwiftUI app, vault and terminal integrations, and XCTest suites |
+| [`windows/`](windows/) | WinUI 3 app, WebView2 host, and .NET tests |
+| [`editor/`](editor/) | Shared CodeMirror editor, Markdown renderer, and browser tests |
 
-Vite builds the web editor into `editor/dist/`. The macOS app loads it in WKWebView and the Windows app loads it in WebView2. Both use the same editor API, including `loadNote`, `setMode`, and `change` messages.
+Run `make editor` to build the standalone editor. Run `make test` for Markdown unit tests and Playwright browser tests. Before the first browser test run, install Chromium and WebKit with `cd editor && npm ci && npx playwright install chromium webkit`.
 
-## Build and test
+Use `make win-test` for Windows tests. On a logged-in macOS desktop, quit any running copy of MarkiNotes and run `make mac-ui` for the XCUITest smoke test. It creates a temporary 5,000-note vault and saves screenshots in the test result under `build/Logs/Test/`.
 
-For macOS builds, install Xcode, XcodeGen, and Node.js with npm. Run these commands from the repository root:
-
-| Command | Purpose |
-| --- | --- |
-| `make` or `make mac` | Build the editor and the macOS app |
-| `make run` | Build and launch the macOS app |
-| `make editor` | Build only the web editor |
-| `make test` | Run the Markdown unit tests and Playwright browser tests |
-
-For the first browser test run, install the Playwright runtimes with `cd editor && npm ci && npx playwright install webkit chromium`.
-
-Quit any running copy of MarkiNotes, then run `make mac-ui` from a logged-in macOS desktop to exercise the built app with XCUITest. The test creates a temporary 5,000-note vault, uses a separate preferences domain, and saves screenshots in the `.xcresult` under `build/Logs/Test/`.
-
-## Branding
-
-Edit `branding/logo.svg`, then run `make icons` on macOS (requires Python 3 and `sips`). Commit the regenerated macOS asset catalog and Windows `.ico` with the artwork changes. Normal builds use these committed assets.
-
-Update the shared release version and macOS build number in `branding/Version.xcconfig`.
+Edit [`branding/logo.svg`](branding/logo.svg), then run `make icons` on macOS (requires Python 3 and `sips`). Commit the regenerated macOS assets and Windows icon with the artwork. Update the shared version and macOS build number in [`branding/Version.xcconfig`](branding/Version.xcconfig).
