@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
@@ -108,7 +109,7 @@ public sealed partial class MainWindow
     private async Task ResolveAttachmentAsync(string token, string id, string target, bool image)
     {
         if (note?.Token != token || vault is not { } current) return;
-        object? details = null;
+        JsonNode? details = null;
         try
         {
             var wiki = target.StartsWith("note:", StringComparison.Ordinal);
@@ -127,7 +128,11 @@ public sealed partial class MainWindow
                     int? pages = null;
                     if (mime == "application/pdf")
                         (source, pages) = await PreviewPdfAsync(filePath);
-                    details = new { name = file.Name, mime, size = FormatSize(file.Length), source, pages };
+                    details = new JsonObject
+                    {
+                        ["name"] = file.Name, ["mime"] = mime, ["size"] = FormatSize(file.Length),
+                        ["source"] = source, ["pages"] = pages
+                    };
                 }
             }
         }

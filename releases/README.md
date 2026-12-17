@@ -15,10 +15,10 @@ shasum -a 256 -c MarkiNotes-0.1.0-macOS.zip.sha256
 
 ## MarkiNotes 0.1.0 for Windows
 
-Requires Windows 11 22H2 (build 22621) or newer on x64 and the WebView2 Evergreen Runtime. The .NET and Windows App SDK runtimes are bundled.
+Requires Windows 11 22H2 (build 22621) or newer on x64 and the WebView2 Evergreen Runtime. No separate .NET or Windows App SDK install is needed.
 
-- **[Download the installer](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64-Setup.exe)** ([SHA-256](MarkiNotes-0.1.0-Windows-x64-Setup.exe.sha256)). Setup installs for the current user in `%LOCALAPPDATA%\Programs\MarkiNotes` by default, without administrator privileges. Launch from Start and uninstall from **Settings → Apps → Installed apps**.
-- **[Download the portable ZIP](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64.zip)** ([SHA-256](MarkiNotes-0.1.0-Windows-x64.zip.sha256)). Extract the entire ZIP and run `MarkiNotes.exe` inside the extracted folder. Keep its adjacent files and folders together. Delete the extracted folder to remove the app.
+- **[Download the installer](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64-Setup.exe)** (26 MiB, [SHA-256](MarkiNotes-0.1.0-Windows-x64-Setup.exe.sha256)). Setup installs for the current user in `%LOCALAPPDATA%\Programs\MarkiNotes` by default, without administrator privileges. Launch from Start and uninstall from **Settings → Apps → Installed apps**.
+- **[Download the portable ZIP](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64.zip)** (36 MiB, [SHA-256](MarkiNotes-0.1.0-Windows-x64.zip.sha256)). Extract the entire ZIP and run `MarkiNotes.exe` inside the extracted folder. Keep its adjacent files and folders together. Delete the extracted folder to remove the app.
 
 The Windows build is unsigned. If SmartScreen warns you, verify the download first. If you trust it and Windows offers the option, choose **More info → Run anyway**. For the ZIP, you can also check **Unblock** in the ZIP's Properties before extracting, if Windows shows that option.
 

@@ -29,7 +29,7 @@ internal readonly record struct MediaRange(long Offset, long Length)
     }
 }
 
-internal sealed class MediaStream(FileStream file, MediaRange range) : Stream
+internal sealed partial class MediaStream(FileStream file, MediaRange range) : Stream
 {
     private long position;
     public override bool CanRead => true;

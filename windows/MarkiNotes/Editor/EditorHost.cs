@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 
@@ -47,7 +48,7 @@ internal sealed class EditorHost(WebView2 view, string colorTheme)
         ConfigureBrowser(browser);
         ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await browser.AddScriptToExecuteOnDocumentCreatedAsync(
-            $"window.initialColorTheme = {JsonSerializer.Serialize(colorTheme)};");
+            $"window.initialColorTheme = {JsonSerializer.Serialize(colorTheme, BridgeJson.Default.String)};");
         browser.Navigate(Page);
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await SetThemeAsync(colorTheme);
@@ -106,7 +107,7 @@ internal sealed class EditorHost(WebView2 view, string colorTheme)
             """).AsTask();
 
     public Task LoadAsync(string token, string text) =>
-        view.ExecuteScriptAsync($"window.loadNote({JsonSerializer.Serialize(new { token, text, focus = true })})").AsTask();
+        CallAsync("loadNote", new JsonObject { ["token"] = token, ["text"] = text, ["focus"] = true });
 
     public Task SetThemeAsync(string theme)
     {
@@ -116,18 +117,20 @@ internal sealed class EditorHost(WebView2 view, string colorTheme)
 
     /// <summary>Applies an outside edit as a minimal change so the caret and undo history survive.</summary>
     public Task UpdateAsync(string token, string text, string expected) =>
-        view.ExecuteScriptAsync($"window.updateNote({JsonSerializer.Serialize(new { token, text, expected })})").AsTask();
+        CallAsync("updateNote", new JsonObject { ["token"] = token, ["text"] = text, ["expected"] = expected });
 
     public Task SetModeAsync(string mode) =>
-        view.ExecuteScriptAsync($"window.setMode({JsonSerializer.Serialize(mode)})").AsTask();
+        CallAsync("setMode", mode);
 
-    public Task SetNoteNamesAsync(string[] names) => CallAsync("setNoteNames", (object)names);
+    public Task SetNoteNamesAsync(string[] names) =>
+        CallAsync("setNoteNames", new JsonArray(names.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray()));
     public Task RevealAnchorAsync(string fragment) => CallAsync("revealAnchor", fragment);
     public Task SetInteractionEnabledAsync(bool enabled) =>
         enabled ? CallAsync("resumeForHost") : view.ExecuteScriptAsync("document.body.inert = true").AsTask();
     public async Task<string?> PauseAndReadAsync(string token) =>
-        JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync(
-            $"window.pauseForHost(...{JsonSerializer.Serialize(new object?[] { token })})"));
+        JsonSerializer.Deserialize(await view.ExecuteScriptAsync(
+            $"window.pauseForHost({JsonSerializer.Serialize(token, BridgeJson.Default.String)})").AsTask(),
+            BridgeJson.Default.String);
     public Task FocusNoteAsync(bool reading) => view.ExecuteScriptAsync(reading
         ? "document.querySelector('#preview').focus({ preventScroll: true })"
         : "document.querySelector('.cm-content')?.focus({ preventScroll: true })").AsTask();
@@ -136,18 +139,21 @@ internal sealed class EditorHost(WebView2 view, string colorTheme)
     public Task ApplyFormatAsync(string token, string action) => CallAsync("applyFormat", token, action);
     public void ClearMedia() => media.Clear();
     public string MediaUrl(VaultFolder vault, FileInfo file, string mime) => media.Register(vault, file, mime);
-    public Task ResolveAttachmentAsync(string token, string id, object? details, bool image) =>
+    public Task ResolveAttachmentAsync(string token, string id, JsonNode? details, bool image) =>
         CallAsync(image ? "resolveImage" : "resolveAttachment", token, id, details);
     public Task InsertImageAsync(string token, string id, string? path) => CallAsync("insertAttachment", token, id, path);
     public Task InsertFilesAsync(string token, string? dropId, IEnumerable<VaultFolder.ImportedAttachment> files)
     {
-        var items = files.Select(file => new { name = file.Name, path = file.Path, embed = file.Embed }).ToArray();
+        var items = new JsonArray(files.Select(file => (JsonNode)new JsonObject
+        {
+            ["name"] = file.Name, ["path"] = file.Path, ["embed"] = file.Embed
+        }).ToArray());
         return dropId is null ? CallAsync("insertFiles", token, items, null) :
             CallAsync("insertDroppedFiles", token, dropId, items);
     }
 
-    private Task CallAsync(string function, params object?[] arguments) =>
-        view.ExecuteScriptAsync($"window.{function}(...{JsonSerializer.Serialize(arguments)})").AsTask();
+    private Task CallAsync(string function, params JsonNode?[] arguments) =>
+        view.ExecuteScriptAsync($"window.{function}(...{new JsonArray(arguments).ToJsonString()})").AsTask();
 
     private void Receive(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
     {

@@ -36,7 +36,7 @@ dotnet publish windows/MarkiNotes -c Release -o build/windows
 
 Run `build/windows/MarkiNotes.exe` from that folder. Distribute the whole folder: the executable needs the runtime files and shared editor beside it.
 
-To package the per-user installer and portable ZIP from the same publish, install Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --exact`) and run `make release-win`. See [release packaging](../releases/README.md#package-a-new-version) for the generated files and publishing steps.
+To package the per-user installer and portable ZIP, install Inno Setup 6 (`winget install --id JRSoftware.InnoSetup --exact`), a current serviced .NET 10 SDK, and the Visual Studio **Desktop development with C++** workload for Native AOT. Run `make release-win` from the repository root. Normal build and test commands still use JIT compilation. For a JIT package, run `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-win.ps1 -NoAot`. Add `-Replace` only when deliberately rebuilding existing release files. See [release packaging](../releases/README.md#package-a-new-version) for verification and publishing steps.
 
 To smoke-test the published app with an isolated vault and WebView2 profile:
 

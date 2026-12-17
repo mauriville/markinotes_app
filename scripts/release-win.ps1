@@ -1,3 +1,5 @@
+param([switch]$NoAot, [switch]$Replace)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $versionFile = Join-Path $root 'branding/Version.xcconfig'
@@ -12,8 +14,8 @@ $zip = "$name.zip"
 $artifacts = @($setup, "$setup.sha256", $zip, "$zip.sha256")
 $releases = Join-Path $root 'releases'
 foreach ($file in $artifacts) {
-    if (Test-Path -LiteralPath (Join-Path $releases $file)) {
-        throw "Release artifact already exists: releases/$file"
+    if (!$Replace -and (Test-Path -LiteralPath (Join-Path $releases $file))) {
+        throw "Release artifact already exists: releases/$file. Use -Replace to rebuild it."
     }
 }
 
@@ -29,12 +31,20 @@ if (!$compiler) { throw 'Install Inno Setup 6: winget install --id JRSoftware.In
 
 $work = Join-Path $root ('build/release-win-' + [guid]::NewGuid().ToString('N'))
 $payload = Join-Path $work "MarkiNotes-$version"
+$backup = Join-Path $work 'previous'
 $moved = @()
+$backedUp = @()
+$keepBackup = $false
 try {
     New-Item -ItemType Directory -Path $payload -Force | Out-Null
+    $publishOptions = if ($NoAot) { @('-p:PublishAot=false') } else {
+        @('-p:PublishAot=true', '-p:IlcTreatWarningsAsErrors=true', '-p:TrimmerSingleWarn=false')
+    }
     & dotnet publish (Join-Path $root 'windows/MarkiNotes/MarkiNotes.csproj') -c Release -r win-x64 -o $payload `
-        '-p:SatelliteResourceLanguages=en' '-p:DebugType=None' '-p:DebugSymbols=false'
+        '-p:SatelliteResourceLanguages=en' '-p:DebugType=None' '-p:DebugSymbols=false' `
+        '-p:WarningsAsErrors=NU1903%3BNU1904' @publishOptions
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed (exit $LASTEXITCODE)." }
+    Get-ChildItem -LiteralPath $payload -Recurse -File -Filter '*.pdb' | Remove-Item
 
     foreach ($file in @('MarkiNotes.exe', 'MarkiNotes.pri', 'editor/index.html', 'editor/mermaid.min.js',
             'terminal/index.html', 'terminal/xterm.js', 'Assets/MarkiNotes.ico')) {
@@ -57,7 +67,7 @@ try {
         }
     } finally { $pe.Dispose() }
 
-    & $compiler "/DReleaseVersion=$version" "/DPayload=$payload" "/DReleaseOutput=$work" `
+    & $compiler /Qp "/DReleaseVersion=$version" "/DPayload=$payload" "/DReleaseOutput=$work" `
         (Join-Path $root 'windows/installer/MarkiNotes.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit $LASTEXITCODE)." }
 
@@ -71,13 +81,24 @@ try {
     [IO.Directory]::CreateDirectory($releases) | Out-Null
     foreach ($file in $artifacts) {
         $destination = Join-Path $releases $file
+        if ($Replace -and (Test-Path -LiteralPath $destination -PathType Leaf)) {
+            [IO.Directory]::CreateDirectory($backup) | Out-Null
+            [IO.File]::Move($destination, (Join-Path $backup $file))
+            $backedUp += $file
+        }
         [IO.File]::Move((Join-Path $work $file), $destination)
         $moved += $destination
     }
 } catch {
-    foreach ($file in $moved) { [IO.File]::Delete($file) }
+    try {
+        foreach ($file in $moved) { [IO.File]::Delete($file) }
+        foreach ($file in $backedUp) { [IO.File]::Move((Join-Path $backup $file), (Join-Path $releases $file)) }
+    } catch {
+        $keepBackup = $true
+        throw "Could not restore the previous release. Recovery files are in $work. $_"
+    }
     throw
 } finally {
-    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+    if (!$keepBackup -and (Test-Path -LiteralPath $work)) { Remove-Item -LiteralPath $work -Recurse -Force }
 }
 Write-Output "Created releases/$setup and releases/$zip with SHA-256 checksums."

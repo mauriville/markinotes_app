@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace MarkiNotes.Terminal;
 
-internal sealed class PseudoConsole : IDisposable
+internal sealed partial class PseudoConsole : IDisposable
 {
     private readonly SafeFileHandle job;
     private readonly FileStream input;

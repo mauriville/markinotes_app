@@ -55,6 +55,13 @@
             <Style x:Key="NoteMetadata" TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
+            <ControlTemplate x:Key="ColumnDividerTemplate" TargetType="Thumb">
+                <local:ResizeHandle Background="Transparent">
+                    <Border Width="1" HorizontalAlignment="Center" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                    <Border x:Name="HoverLine" Width="2" HorizontalAlignment="Center" Opacity="0"
+                            Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                </local:ResizeHandle>
+            </ControlTemplate>
             </ResourceDictionary>
         </Grid.Resources>
         <Grid x:Name="WindowTitleBar" Height="32" Background="Transparent" ColumnDefinitions="Auto,*,Auto">
@@ -115,17 +122,8 @@
                 </StackPanel>
             </Grid>
             <Thumb x:Name="SidebarDivider" Grid.Column="1" Width="7" DragDelta="ResizeSidebar"
-                   DragCompleted="SaveWorkspaceLayout" AutomationProperties.Name="Resize folders">
-                <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb">
-                        <local:ResizeHandle Background="Transparent">
-                            <Border Width="1" HorizontalAlignment="Center" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            <Border x:Name="HoverLine" Width="2" HorizontalAlignment="Center" Opacity="0"
-                                    Background="{ThemeResource AccentFillColorDefaultBrush}" />
-                        </local:ResizeHandle>
-                    </ControlTemplate>
-                </Thumb.Template>
-            </Thumb>
+                   DragCompleted="SaveWorkspaceLayout" AutomationProperties.Name="Resize folders"
+                   Template="{StaticResource ColumnDividerTemplate}" />
             <Grid Grid.Column="2" RowDefinitions="Auto,*" Background="{ThemeResource LayerFillColorDefaultBrush}">
                 <Grid ColumnDefinitions="*,Auto" Padding="14,7,8,7">
                     <TextBlock x:Name="NotesHeading" Text="All notes" Style="{StaticResource SectionTitle}" />
@@ -167,7 +165,7 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
             <Thumb x:Name="NotesDivider" Grid.Column="3" Width="7" DragDelta="ResizeNotes" DragCompleted="SaveWorkspaceLayout"
-                   Template="{Binding Template, ElementName=SidebarDivider}" AutomationProperties.Name="Resize notes" />
+                   Template="{StaticResource ColumnDividerTemplate}" AutomationProperties.Name="Resize notes" />
             <Grid x:Name="EditorArea" Grid.Column="4" Background="{ThemeResource EditorPaperBrush}"
                   SizeChanged="EditorAreaSizeChanged">
                 <Grid.RowDefinitions>

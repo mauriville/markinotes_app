@@ -8,8 +8,9 @@ public sealed class VaultPreferencesTests
     [Fact]
     public void ThemeDefaultsToBlueAndRoundTrips()
     {
-        Assert.Equal("blue", JsonSerializer.Deserialize<VaultPreferences>("{}")!.ColorTheme);
-        var saved = JsonSerializer.Serialize(new VaultPreferences { ColorTheme = "rose" });
-        Assert.Equal("rose", JsonSerializer.Deserialize<VaultPreferences>(saved)!.ColorTheme);
+        var type = PreferencesJson.Default.VaultPreferences;
+        Assert.Equal("blue", JsonSerializer.Deserialize("{}", type)!.ColorTheme);
+        var saved = JsonSerializer.Serialize(new VaultPreferences { ColorTheme = "rose" }, type);
+        Assert.Equal("rose", JsonSerializer.Deserialize(saved, type)!.ColorTheme);
     }
 }

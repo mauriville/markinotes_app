@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -56,17 +57,17 @@ internal sealed class TerminalHost(WebView2 view)
         if (ready.Task.IsCompletedSuccessfully) SendTheme();
     }
 
-    private void SendTheme() => Send(new
+    private void SendTheme() => Send(new JsonObject
     {
-        type = "theme",
-        light = $"#{theme.Light:x6}",
-        dark = $"#{theme.Dark:x6}"
+        ["type"] = "theme",
+        ["light"] = $"#{theme.Light:x6}",
+        ["dark"] = $"#{theme.Dark:x6}"
     });
 
     public void Show(string initialDirectory)
     {
         if (directory is null) Start(initialDirectory);
-        Send(new { type = "focus" });
+        Send(new JsonObject { ["type"] = "focus" });
     }
 
     public void Restart(string initialDirectory) => Start(initialDirectory);
@@ -75,7 +76,7 @@ internal sealed class TerminalHost(WebView2 view)
     {
         Stop();
         directory = initialDirectory;
-        Send(new { type = "clear" });
+        Send(new JsonObject { ["type"] = "clear" });
         try
         {
             var console = PseudoConsole.Start(PowerShellPath(), "-NoLogo", initialDirectory, columns, rows);
@@ -141,7 +142,7 @@ internal sealed class TerminalHost(WebView2 view)
                     {
                         try
                         {
-                            if (ReferenceEquals(session, current)) Send(new { type = "output", text });
+                            if (ReferenceEquals(session, current)) Send(new JsonObject { ["type"] = "output", ["text"] = text });
                             posted.TrySetResult();
                         }
                         catch (Exception error) { posted.TrySetException(error); }
@@ -161,12 +162,12 @@ internal sealed class TerminalHost(WebView2 view)
         finally { current.Input.Writer.TryComplete(); }
     }
 
-    private void Send<T>(T message)
+    private void Send(JsonObject message)
     {
-        if (!closed) view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message));
+        if (!closed) view.CoreWebView2?.PostWebMessageAsJson(message.ToJsonString());
     }
 
-    private void WriteLine(string text) => Send(new { type = "output", text = $"\r\n{text}\r\n" });
+    private void WriteLine(string text) => Send(new JsonObject { ["type"] = "output", ["text"] = $"\r\n{text}\r\n" });
 
     private async void Receive(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
@@ -202,7 +203,7 @@ internal sealed class TerminalHost(WebView2 view)
                     var clipboard = Clipboard.GetContent();
                     if (!clipboard.Contains(StandardDataFormats.Text)) break;
                     var text = await clipboard.GetTextAsync();
-                    if (text.Length <= 1_000_000) Send(new { type = "paste", text });
+                    if (text.Length <= 1_000_000) Send(new JsonObject { ["type"] = "paste", ["text"] = text });
                     break;
                 case "link" when Uri.TryCreate(message.GetProperty("uri").GetString(), UriKind.Absolute, out var uri) &&
                                  uri.Scheme is "http" or "https":

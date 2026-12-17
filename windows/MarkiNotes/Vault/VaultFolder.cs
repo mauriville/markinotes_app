@@ -422,8 +422,7 @@ internal sealed partial class VaultFolder : IDisposable
             file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return new();
         try
         {
-            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(file.FullName),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
+            return JsonSerializer.Deserialize(File.ReadAllText(file.FullName), ObsidianJson.Default.Settings) ?? new();
         }
         catch (JsonException) { return new(); }
     }
@@ -438,7 +437,7 @@ internal sealed partial class VaultFolder : IDisposable
     /// <summary>A note and its preview from the latest scan.</summary>
     internal sealed record Match(Entry Entry, string Excerpt);
 
-    private sealed record Settings(string? NewFileLocation = null, string? NewFileFolderPath = null,
+    internal sealed record Settings(string? NewFileLocation = null, string? NewFileFolderPath = null,
         string[]? UserIgnoreFilters = null, bool? AlwaysUpdateLinks = null, string? TrashOption = null,
         string? AttachmentFolderPath = null, bool? UseMarkdownLinks = null, string? NewLinkFormat = null)
     {

@@ -3,7 +3,7 @@ using System.ComponentModel;
 namespace MarkiNotes;
 
 /// <summary>One row in the notes list. Bound to the list so only visible rows are created.</summary>
-public sealed class NoteItem : INotifyPropertyChanged
+public sealed partial class NoteItem : INotifyPropertyChanged
 {
     private string excerpt;
     private string date;

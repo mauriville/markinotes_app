@@ -32,7 +32,8 @@ try {
   await writeFile(notePath, `${original}\nAppended by another program.`);
 
   // The note should update in place: the outside line appears, and the app must not reload it.
-  await page.waitForFunction(() => document.querySelector(".cm-content").textContent.includes("Appended by another program."),
+  await page.waitForFunction(() => !document.body.inert &&
+    document.querySelector(".cm-content").textContent.includes("Appended by another program."),
     null, { timeout: 15000 });
 
   // Typing continues at the caret, which proves the document was not reloaded.

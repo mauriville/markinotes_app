@@ -19,7 +19,7 @@ internal sealed class VaultPreferences
 
     public static VaultPreferences Load()
     {
-        try { return JsonSerializer.Deserialize<VaultPreferences>(File.ReadAllText(SettingsPath)) ?? new(); }
+        try { return JsonSerializer.Deserialize(File.ReadAllText(SettingsPath), PreferencesJson.Default.VaultPreferences) ?? new(); }
         catch (IOException) { return new(); }
         catch (UnauthorizedAccessException) { return new(); }
         catch (JsonException) { return new(); }
@@ -31,7 +31,7 @@ internal sealed class VaultPreferences
         var temporary = SettingsPath + "." + Guid.NewGuid().ToString("N");
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(this));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(this, PreferencesJson.Default.VaultPreferences));
             File.Move(temporary, SettingsPath, overwrite: true);
         }
         finally { File.Delete(temporary); }

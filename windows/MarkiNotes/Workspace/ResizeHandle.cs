@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace MarkiNotes;
 
-public sealed class ResizeHandle : Grid
+public sealed partial class ResizeHandle : Grid
 {
     private static readonly InputSystemCursor SideToSide = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
     private static readonly InputSystemCursor UpAndDown = InputSystemCursor.Create(InputSystemCursorShape.SizeNorthSouth);
