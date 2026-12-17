@@ -31,6 +31,7 @@ h1, h2 { line-height: 1.08; text-wrap: balance; }
 .primary-link { display: inline-block; padding: .65rem 1rem; color: var(--canvas); background: var(--accent); border-radius: .45rem; font-weight: 650; text-decoration: none; }
 .primary-link:hover { text-decoration: underline; }
 .intro .platforms { margin-block: .9rem 0; font-size: .875rem; }
+.intro .download-details { margin-block: .35rem 0; font-size: .82rem; }
 .demo h2 { margin-block-end: .7rem; font-size: 1rem; }
 .demo-pane { overflow: hidden; border: 1px solid var(--rule); border-radius: .8rem; background: var(--surface); }
 .demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; padding: .6rem .8rem; border-bottom: 1px solid var(--rule); }

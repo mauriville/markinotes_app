@@ -2,7 +2,7 @@
 
 MarkiNotes is a desktop Markdown editor for notes on your own disk. Open any folder of Markdown files or an existing Obsidian vault. Your notes stay in their original folders as plain `.md` files.
 
-[Try the browser demo](https://mauriville.github.io/markinotes_app/) · [Build from source](#build-from-source)
+[Download for macOS](https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-macOS.zip) · [First-launch instructions](releases/README.md) · [Try the browser demo](https://mauriville.github.io/markinotes_app/) · [Build from source](#build-from-source)
 
 ## What you can do
 
