@@ -18,6 +18,7 @@ internal sealed class TerminalHost(WebView2 view)
     private short columns = 80;
     private short rows = 24;
     private bool closed;
+    private ThemePalette.Theme theme = ThemePalette.Options[0];
 
     public event Action? ToggleRequested;
 
@@ -46,7 +47,21 @@ internal sealed class TerminalHost(WebView2 view)
         };
         browser.Navigate(Page);
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        SendTheme();
     }
+
+    internal void SetTheme(ThemePalette.Theme next)
+    {
+        theme = next;
+        if (ready.Task.IsCompletedSuccessfully) SendTheme();
+    }
+
+    private void SendTheme() => Send(new
+    {
+        type = "theme",
+        light = $"#{theme.Light:x6}",
+        dark = $"#{theme.Dark:x6}"
+    });
 
     public void Show(string initialDirectory)
     {

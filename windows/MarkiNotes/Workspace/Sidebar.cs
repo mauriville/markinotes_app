@@ -11,6 +11,9 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, NavigationViewItem> folderItems = new(StringComparer.OrdinalIgnoreCase);
     private NavigationViewItem? allNotes;
 
+    private SymbolIcon SidebarIcon(Symbol symbol) =>
+        new(symbol) { Style = (Style)Workspace.Resources["SidebarIconStyle"] };
+
     private void InitializeWorkspaceLayout()
     {
         AddShortcut(VirtualKey.N, VirtualKeyModifiers.Control, "new-note");
@@ -115,13 +118,13 @@ public sealed partial class MainWindow
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             FolderNavigation.MenuItems.Clear();
             folderItems.Clear();
-            allNotes = new NavigationViewItem { Content = "All notes", Icon = new SymbolIcon(Symbol.AllApps) };
+            allNotes = new NavigationViewItem { Content = "All notes", Icon = SidebarIcon(Symbol.AllApps) };
             FolderNavigation.MenuItems.Add(allNotes);
             foreach (var path in folders)
             {
                 var item = new NavigationViewItem
                 {
-                    Content = Path.GetFileName(path), Tag = path, Icon = new SymbolIcon(Symbol.Folder)
+                    Content = Path.GetFileName(path), Tag = path, Icon = SidebarIcon(Symbol.Folder)
                 };
                 ToolTipService.SetToolTip(item, path);
                 var actions = new MenuFlyout();

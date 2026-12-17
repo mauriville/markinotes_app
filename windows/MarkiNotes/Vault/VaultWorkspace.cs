@@ -137,31 +137,6 @@ public sealed partial class MainWindow
                 return Task.CompletedTask;
             });
         }
-        VaultMenu.Items.Add(new MenuFlyoutSeparator());
-        var themes = new MenuFlyoutSubItem { Text = "Theme" };
-        foreach (var theme in ColorThemes.Options)
-        {
-            var item = new RadioMenuFlyoutItem
-            {
-                Text = theme.Title,
-                GroupName = "ColorTheme",
-                IsChecked = theme == ColorThemes.Find(preferences.ColorTheme)
-            };
-            item.Click += async (_, _) =>
-            {
-                try
-                {
-                    preferences.ColorTheme = theme.Id;
-                    colors.Apply(theme);
-                    await editor.SetThemeAsync(theme.Id);
-                    preferences.Save();
-                }
-                catch (Exception error) { ShowError(error); }
-            };
-            themes.Items.Add(item);
-        }
-        VaultMenu.Items.Add(themes);
-
         void Add(string label, Func<Task> action)
         {
             var item = new MenuFlyoutItem { Text = label };

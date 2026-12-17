@@ -15,6 +15,9 @@
                     <SolidColorBrush x:Key="EditorPaperBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="SidebarIconStyle" TargetType="SymbolIcon">
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            </Style>
             <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
                 <Setter Property="Width" Value="32" />
                 <Setter Property="Height" Value="32" />
@@ -101,6 +104,13 @@
                             Click="NewFolderClicked" ToolTipService.ToolTip="New folder (Ctrl+Shift+N)"
                             AutomationProperties.Name="New folder">
                         <FontIcon Glyph="&#xE8F4;" FontSize="16" />
+                    </Button>
+                    <Button Style="{StaticResource ToolbarButton}" ToolTipService.ToolTip="Theme"
+                            AutomationProperties.Name="Theme">
+                        <FontIcon Glyph="&#xE790;" FontSize="16" />
+                        <Button.Flyout>
+                            <MenuFlyout Opening="ThemeMenuOpening" />
+                        </Button.Flyout>
                     </Button>
                 </StackPanel>
             </Grid>
