@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Try MarkiNotes, a desktop Markdown editor for local notes and Obsidian vaults.">
   <title>MarkiNotes — Markdown for your own folders</title>
+  <link rel="canonical" href="https://mauriville.github.io/markinotes_app/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="MarkiNotes — Markdown for your own folders">
+  <meta property="og:description" content="A desktop Markdown editor for your local notes and Obsidian vaults.">
+  <meta property="og:url" content="https://mauriville.github.io/markinotes_app/">
+  <meta property="og:image" content="https://mauriville.github.io/markinotes_app/img/field-notes-light.png">
+  <meta property="og:image:alt" content="The MarkiNotes desktop app with a field journal open.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f4f2f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#201d29" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script src="demo.js" defer></script>
@@ -12,22 +22,37 @@
 <body>
   <header class="site-header shell">
     <a class="brand" href="./"><img src="logo.svg" width="42" height="42" alt="">MarkiNotes</a>
-    <a href="https://github.com/mauriville/markinotes_app">GitHub</a>
+    <nav aria-label="Main navigation">
+      <a href="#features">Features</a>
+      <a href="#demo">Demo</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/mauriville/markinotes_app">GitHub</a>
+    </nav>
   </header>
 
   <main class="shell">
     <section class="hero" aria-labelledby="headline">
       <div class="intro">
         <h1 id="headline">Markdown for your own folders.</h1>
-        <p>Open a folder of notes or an Obsidian vault. Write, read, and organize the Markdown files already on your disk.</p>
-        <a class="primary-link" href="https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-macOS.zip">Download for macOS</a>
-        <a class="primary-link" href="https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64-Setup.exe">Download for Windows</a>
-        <p class="platforms">macOS 14+ · Apple silicon and Intel<br>Windows 11 22H2+ · x64</p>
-        <p class="download-details"><a href="https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64.zip">Windows portable ZIP</a> · <a href="https://github.com/mauriville/markinotes_app/tree/main/releases">First-launch instructions</a> · <a href="#build">Build from source</a></p>
+        <p>Open a folder of notes or an Obsidian vault. Write, read, and organize your notes as plain Markdown files on your disk.</p>
+        <div class="hero-actions">
+          <a class="primary-link" href="#download">Download MarkiNotes</a>
+          <a href="#demo">Try the editor</a>
+        </div>
       </div>
+      <figure class="app-preview">
+        <picture>
+          <source srcset="img/field-notes-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp" width="1440" height="766">
+          <source srcset="img/field-notes-light.webp" type="image/webp" width="1440" height="750">
+          <img src="img/field-notes-light.png" width="1440" height="750" alt="MarkiNotes with a folder tree, note list, and a field journal open in Live Preview.">
+        </picture>
+        <figcaption>Field notes in Live Preview on macOS</figcaption>
+      </figure>
+    </section>
 
-      <section class="demo" aria-labelledby="demo-title">
+      <section id="demo" class="demo section" aria-labelledby="demo-title">
         <h2 id="demo-title">Try the editor</h2>
+        <p id="demo-help">Edit the sample, switch modes, or pick a color theme. Edits aren’t saved. Vault links, local attachments, and Mermaid diagrams require the desktop app.</p>
         <div class="demo-pane">
           <div class="demo-bar">
             <span class="filename"><span aria-hidden="true">#</span> field-notes.md</span>
@@ -44,8 +69,8 @@
             <fieldset class="themes" id="themes" disabled>
               <legend class="sr-only">Editor color theme</legend>
               <span aria-hidden="true">Theme</span>
-              <label data-color="blue" title="Blue"><input type="radio" name="theme" value="blue" aria-label="Blue" checked><span></span></label>
-              <label data-color="purple" title="Purple"><input type="radio" name="theme" value="purple" aria-label="Purple"><span></span></label>
+              <label data-color="blue" title="Blue"><input type="radio" name="theme" value="blue" aria-label="Blue"><span></span></label>
+              <label data-color="purple" title="Purple"><input type="radio" name="theme" value="purple" aria-label="Purple" checked><span></span></label>
               <label data-color="green" title="Green"><input type="radio" name="theme" value="green" aria-label="Green"><span></span></label>
               <label data-color="orange" title="Orange"><input type="radio" name="theme" value="orange" aria-label="Orange"><span></span></label>
               <label data-color="rose" title="Rose"><input type="radio" name="theme" value="rose" aria-label="Rose"><span></span></label>
@@ -53,20 +78,61 @@
             </fieldset>
           </div>
         </div>
-        <p id="demo-help">Type in the sample, then switch modes. Edits aren’t saved. Vault links, local attachments, and Mermaid diagrams require the desktop app.</p>
       </section>
-    </section>
 
-    <section class="features" aria-labelledby="features-title">
+    <section id="features" class="features section" aria-labelledby="features-title">
       <h2 id="features-title">Inside the desktop app</h2>
       <dl>
-        <div><dt>Write in Markdown</dt><dd>Switch between Source, Live Preview, and Reading. Use checklists, callouts, tables, math, Mermaid, and inline attachment previews.</dd></div>
-        <div><dt>Keep your vault connected</dt><dd>Search note names and contents, follow wiki links and aliases, and update links when notes or folders move.</dd></div>
-        <div><dt>Work from the folder</dt><dd>Pin or duplicate notes, copy paths, and open a terminal at the vault root or a specific folder. Choose from six color themes.</dd></div>
+        <div><dt>Write in Markdown</dt><dd>Switch between Source, Live Preview, and Reading. Use checklists, callouts, tables, math, and Mermaid diagrams.</dd></div>
+        <div><dt>Find and link notes</dt><dd>Search note names and contents, follow wiki links and aliases, and update links when notes or folders move.</dd></div>
+        <div><dt>Preview attachments</dt><dd>Paste or drop files, view images and supported media inline, and preview the first page of a PDF.</dd></div>
+        <div><dt>Open an Obsidian vault</dt><dd>Keep your existing folders and Markdown files. MarkiNotes honors supported vault settings, including attachment locations.</dd></div>
+        <div><dt>Choose a theme</dt><dd>Pick from six color themes in light or dark mode.</dd></div>
+        <div><dt>Work from the folder</dt><dd>Pin or duplicate notes, copy paths, and open the built-in terminal at the vault root or a specific folder.</dd></div>
       </dl>
     </section>
 
-    <section id="build" class="build" aria-labelledby="build-title">
+    <section id="download" class="section" aria-labelledby="download-title">
+      <h2 id="download-title">Download MarkiNotes</h2>
+      <p class="section-description">Version 0.1.0. Choose a build for your desktop.</p>
+      <div class="download-grid" id="download-options">
+        <article class="platform" data-platform="mac">
+          <h3>macOS</h3>
+          <p>macOS 14+ · Apple silicon and Intel</p>
+          <div class="download-row">
+            <a class="primary-link" href="https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-macOS.zip">Download macOS ZIP</a>
+            <span>6.9 MiB</span>
+            <a href="https://github.com/mauriville/markinotes_app/blob/main/releases/MarkiNotes-0.1.0-macOS.zip.sha256" aria-label="SHA-256 checksum for macOS ZIP">SHA-256</a>
+          </div>
+          <details>
+            <summary>First launch on macOS</summary>
+            <p>Unzip the download and move MarkiNotes.app to Applications. This build is ad-hoc signed and isn’t notarized. If macOS blocks it, verify the checksum, then go to System Settings → Privacy &amp; Security → Open Anyway if you trust the download. On macOS 14 you can also try Control-clicking the app and choosing Open.</p>
+            <p><code>shasum -a 256 -c MarkiNotes-0.1.0-macOS.zip.sha256</code></p>
+          </details>
+        </article>
+        <article class="platform" data-platform="windows">
+          <h3>Windows</h3>
+          <p>Windows 11 22H2+ · x64 · WebView2 Evergreen Runtime</p>
+          <div class="download-row">
+            <a class="primary-link" href="https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64-Setup.exe">Download Windows installer</a>
+            <span>26 MiB</span>
+            <a href="https://github.com/mauriville/markinotes_app/blob/main/releases/MarkiNotes-0.1.0-Windows-x64-Setup.exe.sha256" aria-label="SHA-256 checksum for Windows installer">SHA-256</a>
+          </div>
+          <div class="download-row">
+            <a href="https://github.com/mauriville/markinotes_app/raw/refs/heads/main/releases/MarkiNotes-0.1.0-Windows-x64.zip">Download portable ZIP</a>
+            <span>36 MiB</span>
+            <a href="https://github.com/mauriville/markinotes_app/blob/main/releases/MarkiNotes-0.1.0-Windows-x64.zip.sha256" aria-label="SHA-256 checksum for Windows portable ZIP">SHA-256</a>
+          </div>
+          <details>
+            <summary>First launch on Windows</summary>
+            <p>Run the installer, or extract the entire portable ZIP and run MarkiNotes.exe. The build is unsigned. If SmartScreen warns you, verify the checksum first. If you trust the download and Windows offers the option, choose More info → Run anyway.</p>
+            <p>Compare the published checksum with <code>Get-FileHash &lt;downloaded-file&gt; -Algorithm SHA256</code> in PowerShell.</p>
+          </details>
+        </article>
+      </div>
+    </section>
+
+    <section id="build" class="build section" aria-labelledby="build-title">
       <div>
         <h2 id="build-title">Build from source</h2>
         <p>Build MarkiNotes on macOS or Windows 11. Start with the prerequisites for your platform.</p>
@@ -79,7 +145,12 @@
   </main>
 
   <footer class="site-footer shell">
-    <span>MarkiNotes</span><a href="https://github.com/mauriville/markinotes_app">Source on GitHub</a>
+    <span>MarkiNotes 0.1.0</span>
+    <nav aria-label="Footer">
+      <a href="#build">Build from source</a>
+      <a href="https://github.com/mauriville/markinotes_app/tree/main/releases">Release information</a>
+      <a href="https://github.com/mauriville/markinotes_app">Source on GitHub</a>
+    </nav>
   </footer>
 </body>
 </html>

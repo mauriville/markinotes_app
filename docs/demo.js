@@ -24,6 +24,11 @@ const frame = document.querySelector("#editor-demo");
 const modes = document.querySelector("#modes");
 const themes = document.querySelector("#themes");
 const status = document.querySelector("#demo-status");
+const platform = navigator.userAgentData?.platform || navigator.platform;
+const downloads = document.querySelector("#download-options");
+if (/^win/i.test(platform)) {
+  downloads.prepend(downloads.querySelector('[data-platform="windows"]'));
+}
 
 frame.addEventListener("load", () => {
   const editor = frame.contentWindow;
@@ -45,4 +50,14 @@ modes.addEventListener("change", event => frame.contentWindow.setMode(event.targ
 themes.addEventListener("change", event => frame.contentWindow.setTheme(event.target.value));
 status.textContent = "Loading the sample editor…";
 status.hidden = false;
-frame.src = "demo/index.html";
+const loadDemo = () => { frame.src = "demo/index.html"; };
+if ("IntersectionObserver" in window) {
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    observer.disconnect();
+    loadDemo();
+  }, { rootMargin: "300px" });
+  observer.observe(status);
+} else {
+  loadDemo();
+}
